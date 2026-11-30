@@ -104,6 +104,15 @@ def test_a_twelve_panel_grid_is_four_columns_by_three_rows() -> None:
     assert (len(columns), len(rows)) == (4, 3)
 
 
+@pytest.mark.parametrize("count", range(1, 13))
+def test_every_panel_count_builds_with_its_domains_inside_the_plot(count: int) -> None:
+    # Regression: with 4 or 5 panels the bottom row's lower edge came out as -5.6e-17 and Plotly refused it,
+    # so the chart could not be built at all (found by the CI.3 gold-set build probe).
+    figure = _grid(_panels(count))
+    for trace in figure.data:
+        assert all(0.0 <= edge <= 1.0 for edge in (*trace.domain.x, *trace.domain.y))
+
+
 def test_a_few_panels_make_one_row() -> None:
     figure = _grid()
     assert len({tuple(t.domain.y) for t in figure.data}) == 1

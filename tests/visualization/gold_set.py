@@ -357,6 +357,10 @@ class GoldCase:
         forbidden: Registry keys that must not appear anywhere in the top five.
         avoid_columns: Columns that must never be bound to any suggestion.
         expects_empty: The right answer is no suggestion at all (a frame with nothing to draw).
+        preferred: For a *specialist* case only, the chart the data was made for (a candlestick for OHLC
+            prices, a funnel for stages), which must be in the top three. CI.0 finding 4: the acceptable sets
+            are generous on purpose, so the old recommender passed these cases with a generic chart it could
+            draw, while never suggesting the chart that fits; this is the gate that catches that.
     """
 
     name: str
@@ -366,6 +370,7 @@ class GoldCase:
     forbidden: frozenset[str] = frozenset()
     avoid_columns: frozenset[str] = frozenset()
     expects_empty: bool = False
+    preferred: str | None = None
 
 
 def _case(
@@ -376,6 +381,7 @@ def _case(
     forbidden: str = "",
     avoid: str = "",
     empty: bool = False,
+    preferred: str | None = None,
 ) -> GoldCase:
     return GoldCase(
         name,
@@ -385,6 +391,7 @@ def _case(
         frozenset(forbidden.split()),
         frozenset(avoid.split()),
         empty,
+        preferred,
     )
 
 
@@ -402,7 +409,14 @@ GOLD_CASES: tuple[GoldCase, ...] = (
     _case(
         "irregular_timeseries", _irregular_timeseries, 200, "line", "pie funnel treemap"
     ),
-    _case("ohlc_prices", _ohlc_prices, 250, "candlestick line", "pie funnel treemap"),
+    _case(
+        "ohlc_prices",
+        _ohlc_prices,
+        250,
+        "candlestick line",
+        "pie funnel treemap",
+        preferred="candlestick",
+    ),
     _case(
         "seasonal_sales_region_product",
         _seasonal_sales,
@@ -466,6 +480,7 @@ GOLD_CASES: tuple[GoldCase, ...] = (
         600,
         "treemap bar",
         "line candlestick scatter",
+        preferred="treemap",
     ),
     _case(
         "signed_increments",
@@ -473,8 +488,16 @@ GOLD_CASES: tuple[GoldCase, ...] = (
         8,
         "waterfall bar",
         "pie treemap funnel",
+        preferred="waterfall",
     ),
-    _case("funnel_stages", _funnel_stages, 5, "funnel bar", "scatter candlestick"),
+    _case(
+        "funnel_stages",
+        _funnel_stages,
+        5,
+        "funnel bar",
+        "scatter candlestick",
+        preferred="funnel",
+    ),
     _case(
         "single_skewed_measure",
         _single_skewed_measure,
@@ -503,6 +526,7 @@ GOLD_CASES: tuple[GoldCase, ...] = (
         1,
         "kpi",
         "line scatter histogram box_plot heatmap candlestick",
+        preferred="kpi",
     ),
     _case("zero_rows", _zero_rows, 0, "", empty=True),
     _case(
@@ -532,6 +556,7 @@ GOLD_CASES: tuple[GoldCase, ...] = (
         150,
         "bubble scatter",
         "pie funnel waterfall",
+        preferred="bubble",
     ),
     _case(
         "budget_vs_actual",
@@ -573,31 +598,12 @@ class CaseResult:
     unbuildable: tuple[str, ...]
     empty_ok: bool | None
     error: str | None
+    preferred_hit: bool | None = None
 
 
-# The positional contract of today's recommender, written out so the baseline can be built at all:
-# ``ChartSuggestion.columns`` carries no field names, and the registry cannot supply them (``line`` takes
-# ``y_column`` as required and ``x_column`` as optional; ``heatmap`` has no required field). This gap is CI.0
-# finding 1 in ``plans/phase-4-ci0-findings.md``. CI.3's suggestions carry explicit ``params``, which
-# :func:`_params_for` prefers, and this table is then deleted.
-_LEGACY_COLUMN_FIELDS: dict[str, tuple[str, ...]] = {
-    "line": ("x_column", "y_column"),
-    "scatter": ("x_column", "y_column"),
-    "bar": ("category_column", "value_column"),
-    "pie": ("category_column",),
-    "histogram": ("column",),
-    "box_plot": ("value_column", "group_column"),
-    "heatmap": (),
-}
-
-
-def _params_for(
-    chart_type: str, columns: Sequence[str], explicit: dict[str, object] | None
-) -> dict[str, object]:
-    """The builder parameters for one suggestion: its own ``params`` if it has them, else the legacy mapping."""
-    if explicit is not None:
-        return dict(explicit)
-    return dict(zip(_LEGACY_COLUMN_FIELDS[chart_type], columns, strict=False))
+# CI.0 kept a table here mapping the old recommender's bare ``columns`` list onto builder parameters (finding 1).
+# Since CI.3 every suggestion carries its own ``params``; a suggestion without them is built with none, and a
+# chart that needs a column then fails the build probe and counts as unbuildable.
 
 
 def evaluate(
@@ -626,9 +632,7 @@ def evaluate(
         probe = frame.head(_BUILD_PROBE_ROWS)
         for s in suggestions:
             try:
-                params = _params_for(
-                    s.chart_type, s.columns, getattr(s, "params", None)
-                )
+                params = dict(getattr(s, "params", None) or {})
                 get_chart(s.chart_type).chart_class.build(probe, **params)
             except Exception:  # noqa: BLE001 - any failure means not drawable
                 unbuildable.append(s.chart_type)
@@ -642,6 +646,9 @@ def evaluate(
                 unbuildable=tuple(unbuildable),
                 empty_ok=(not types) if case.expects_empty else None,
                 error=None,
+                preferred_hit=(
+                    None if case.preferred is None else case.preferred in types[:3]
+                ),
             )
         )
     return results
@@ -661,4 +668,5 @@ def summarise(
         "avoided_columns_bound": sum(len(r.avoided_bound) for r in results),
         "empty_cases_wrong": sum(r.empty_ok is False for r in results),
         "cases_with_3_distinct_types": sum(len(set(r.types)) >= 3 for r in results),
+        "preferred_missed": sum(r.preferred_hit is False for r in results),
     }

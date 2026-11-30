@@ -421,7 +421,13 @@ def _pie_grid(
                 sort=False,
                 textinfo="none",
                 showlegend=index == 0,
-                domain={"x": [left, left + cell_width], "y": [top - pie_height, top]},
+                # Clamped into [0, 1]: the bottom row's lower edge is 0 in exact arithmetic but comes out as
+                # -5.6e-17 for some panel counts (4 and 5 do it), and Plotly rejects a domain outside [0, 1]
+                # with a ValueError, so the whole chart failed to build (found by CI.3's gold-set build probe).
+                domain={
+                    "x": [max(0.0, left), min(1.0, left + cell_width)],
+                    "y": [max(0.0, top - pie_height), min(1.0, top)],
+                },
             )
         )
         fig.add_annotation(

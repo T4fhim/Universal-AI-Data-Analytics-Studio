@@ -62,6 +62,22 @@ class Renderer(StrEnum):
     # (The ``component`` renderer of plan section 3.7 joins when the first chart lists it: CI.8e's KPI.)
 
 
+class Encoding(StrEnum):
+    """The visual channel a reader decodes the chart's main values from (CI.3).
+
+    Ordered by how accurately people read it (Cleveland and McGill 1984; Mackinlay 1986): a position on a
+    common scale is read most accurately, then a length, an angle, an area, and a hue least. The recommender's
+    ``effectiveness`` term is this rank, so it is declared with the chart instead of in a table the recommender
+    keeps on the side (the "registry plus a separately hardcoded consumer" gap).
+    """
+
+    POSITION = "position"
+    LENGTH = "length"
+    ANGLE = "angle"
+    AREA = "area"
+    HUE = "hue"
+
+
 class Need(StrEnum):
     """A property the values bound to a slot must have for the chart to be honest.
 
@@ -81,8 +97,8 @@ class Need(StrEnum):
 
 
 # Hard: ``distribution.negative_share == 0`` and the column's ``row_order`` (exact fingerprints only: a
-# sample cannot see a negative row or the order of the file, so on a sampled one the dataset gate at accept
-# time is the backstop). Soft: nothing in the data says whether a measure is a count or a rate, or whether the
+# sample cannot see a negative row or the order of the file, so on a sampled one the recommender does not
+# offer the binding at all (CI.3) and the dataset gate at accept time is the backstop for a hand-made spec). Soft: nothing in the data says whether a measure is a count or a rate, or whether the
 # row order of a category column means anything.
 HARD_NEEDS = frozenset({Need.NON_NEGATIVE, Need.NON_INCREASING})
 SOFT_NEEDS = frozenset({Need.ADDITIVE, Need.ORDERED, Need.SIGNED})
@@ -142,8 +158,9 @@ class Slot:
             without aggregating (a funnel, a waterfall, a radar, a candlestick, a line) is a zig-zag or a
             repeated bar when its label or axis repeats. Decided as ``distinct == non-null rows`` on an exact
             fingerprint; the ``unique_key`` cardinality class needs 20 rows and so misses small frames.
-        nested: The bound columns, in order, are a chain in which each determines the next (a treemap's
-            country -> region), decided from the fingerprint's ``hierarchies``.
+        nested: The bound columns are a hierarchy, bound **outermost first** as the builder takes them (a
+            treemap's ``["region", "country"]``): each column after the first determines the one before it
+            (country -> region), decided from the fingerprint's ``hierarchies``.
         name_hints: Lower-case tokens a column *name* should contain (``("open",)``), matched as whole tokens
             of the name (:func:`~uadas_core.analysis.fingerprint.name_tokens`), never as substrings (``low`` is
             not in ``flow``). A fingerprint cannot tell an open price from any other measure, so a slot that
@@ -232,6 +249,9 @@ class ChartFit:
         renderers: The renderers that can draw it today, preferred first. Never empty.
         min_rows / max_rows: The dataset sizes it is worth drawing at.
         variants: The other ways to draw it.
+        encoding: The channel its main values are read from (see :class:`Encoding`). Optional so a plugin
+            fit written before CI.3 still validates; the recommender scores a missing one as middling.
+            Every built-in declares one (``tests/visualization/test_chart_fit.py``).
     """
 
     chart: str
@@ -241,6 +261,7 @@ class ChartFit:
     min_rows: int = 1
     max_rows: int | None = None
     variants: tuple[Variant, ...] = ()
+    encoding: Encoding | None = None
 
     def __post_init__(self) -> None:
         if not self.chart:

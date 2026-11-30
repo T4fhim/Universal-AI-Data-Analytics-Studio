@@ -28,6 +28,7 @@ from uadas_core.visualization.chart_fit import (
     Bounds,
     ChartFit,
     ChartIntent,
+    Encoding,
     Need,
     Renderer,
     Slot,
@@ -70,6 +71,17 @@ def test_every_builtin_chart_declares_a_fit_that_names_it() -> None:
     for name, registration in charts.items():
         assert registration.fit is not None, f"{name} has no ChartFit"
         assert registration.fit.chart == name
+
+
+def test_every_builtin_declares_the_encoding_its_main_values_are_read_from() -> None:
+    # CI.3's effectiveness term is this rank; a missing one is scored as middling, which is right for a plugin
+    # but would silently flatten the ranking of a built-in.
+    encodings = {name: fit.encoding for name, fit in list_fits().items()}
+    assert None not in encodings.values(), encodings
+    assert encodings["line"] is Encoding.POSITION
+    assert encodings["bar"] is Encoding.LENGTH
+    assert encodings["pie"] is Encoding.ANGLE
+    assert encodings["heatmap"] is Encoding.HUE
 
 
 def test_the_fit_list_is_exactly_the_charts_that_declare_one() -> None:

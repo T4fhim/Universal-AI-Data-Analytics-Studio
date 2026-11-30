@@ -260,6 +260,22 @@ def test_source_statistics_override_what_a_sample_cannot_know() -> None:
     assert "no_source_stats" not in fp.notes
 
 
+def test_a_whole_frame_ignores_an_approximate_distinct_count() -> None:
+    # Regression (CI.3 review): the API passes HyperLogLog counts for small files too, where the frame is the
+    # whole dataset. An overcount used to make a column with repeats look unique (a line axis, a funnel stage).
+    frame = pd.DataFrame({"stage": ["a", "b", "b", "c"] * 5, "n": np.arange(20.0)})
+    source = SourceStats(
+        row_count=20,
+        columns=(
+            ColumnSourceStats(null_count=0, distinct_count=20),
+            ColumnSourceStats(null_count=0, distinct_count=20),
+        ),
+    )
+    fp = build_fingerprint(frame, source=source)
+    assert _column(fp, "stage").distinct == 3
+    assert _column(fp, "stage").distinct_exact
+
+
 def test_a_sample_without_source_statistics_says_so() -> None:
     fp = build_fingerprint(
         pd.DataFrame({"x": np.arange(200.0)}), source=SourceStats(row_count=10_000)

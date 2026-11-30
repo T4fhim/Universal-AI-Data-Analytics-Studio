@@ -40,6 +40,7 @@ from uadas_core.visualization.chart_fit import (
     Bounds,
     ChartFit,
     ChartIntent,
+    Encoding,
     Need,
     Renderer,
     Slot,
@@ -297,6 +298,7 @@ def _register_builtins() -> None:
                 ),
                 _PLOTLY,
                 min_rows=2,
+                encoding=Encoding.LENGTH,
                 variants=(
                     Variant(
                         "stacked",
@@ -351,6 +353,7 @@ def _register_builtins() -> None:
                 ),
                 _PLOTLY,
                 min_rows=2,
+                encoding=Encoding.ANGLE,
                 variants=(
                     Variant("donut", literals=(("variant", "donut"),)),
                     Variant(
@@ -387,6 +390,7 @@ def _register_builtins() -> None:
                 ),
                 _PLOTLY,
                 min_rows=3,
+                encoding=Encoding.POSITION,
                 variants=(
                     Variant(
                         "area",
@@ -421,6 +425,7 @@ def _register_builtins() -> None:
                 (Slot("x_column", _MEASURE), Slot("y_column", _MEASURE)),
                 _PLOTLY,
                 min_rows=8,
+                encoding=Encoding.POSITION,
                 variants=(
                     Variant(
                         "grouped",
@@ -465,6 +470,7 @@ def _register_builtins() -> None:
                 (Slot("column", _MEASURE, distinct=Bounds(5)),),
                 _PLOTLY,
                 min_rows=30,
+                encoding=Encoding.LENGTH,
             ),
         ),
     )
@@ -480,6 +486,7 @@ def _register_builtins() -> None:
                 (Slot("value_column", _MEASURE),),
                 _PLOTLY,
                 min_rows=10,
+                encoding=Encoding.POSITION,
                 variants=(
                     Variant(
                         "grouped",
@@ -511,6 +518,7 @@ def _register_builtins() -> None:
                 ),
                 _PLOTLY,
                 min_rows=4,
+                encoding=Encoding.HUE,
                 variants=(
                     # Numbers fit in the cells up to about 12 x 12; beyond that the gapped grid reads better.
                     Variant(
@@ -545,6 +553,8 @@ def _register_builtins() -> None:
                 _PLOTLY,
                 min_rows=8,
                 max_rows=500,
+                # x and y are positions; the size is an area, but it is the third value, not the main one.
+                encoding=Encoding.POSITION,
             ),
         ),
     )
@@ -573,6 +583,7 @@ def _register_builtins() -> None:
                 ),
                 _PLOTLY,
                 min_rows=4,
+                encoding=Encoding.AREA,
             ),
         ),
     )
@@ -599,6 +610,8 @@ def _register_builtins() -> None:
                 _PLOTLY,
                 min_rows=2,
                 max_rows=8,
+                # Lengths on radial axes that share no baseline: a reader compares the polygons' shapes.
+                encoding=Encoding.AREA,
             ),
         ),
     )
@@ -628,6 +641,7 @@ def _register_builtins() -> None:
                 _PLOTLY,
                 min_rows=3,
                 max_rows=20,
+                encoding=Encoding.LENGTH,
             ),
         ),
     )
@@ -657,6 +671,7 @@ def _register_builtins() -> None:
                 _PLOTLY,
                 min_rows=3,
                 max_rows=12,
+                encoding=Encoding.LENGTH,
             ),
         ),
     )
@@ -714,6 +729,7 @@ def _register_builtins() -> None:
                 ),
                 _PLOTLY,
                 min_rows=5,
+                encoding=Encoding.POSITION,
             ),
         ),
     )
@@ -737,6 +753,8 @@ def _register_builtins() -> None:
                     ),
                 ),
                 _PLOTLY,
+                # The headline is a number in text, the most exactly read encoding there is.
+                encoding=Encoding.POSITION,
                 variants=(
                     # The default mini chart is the line. The other looks are taste, so they are only offered
                     # on request, and a lollipop stops reading past a dozen points.

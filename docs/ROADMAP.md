@@ -136,9 +136,11 @@ Still genuinely absent (carried into web-transition scope, not desktop):
 - **Any UI and any runnable application entry point** — the Qt shell is deleted and the web UI
   is Phase 4.
 
-- **Automatic chart intelligence.** `chart_recommender.recommend_charts` is seven fixed rules, called only
-  by `GuidanceService`, with no API route and no automatic trigger. The per-dataset fingerprint, scored
-  recommendations, render plan and "Suggested" shelf are planned (Phase 4.9, not built):
+- **Automatic chart intelligence (partly built).** The per-dataset fingerprint (CI.1), each chart's `ChartFit`
+  (CI.2) and the scored, explained recommender over all 14 chart types (CI.3,
+  `chart_recommender.recommend_charts` / `recommend_from_fingerprint`) exist in the core. Still absent: an API
+  route and the automatic trigger (CI.5), the render plan (CI.4) and the "Suggested" shelf (CI.6); today the
+  recommender is called only by `GuidanceService`:
   [plans/phase-4-chart-intelligence.md](../plans/phase-4-chart-intelligence.md).
 - **Association rules.** Explicitly deferred in milestone 11 (no `mlxtend` dependency).
 - **Report-format plugin extensibility and a `forecast_models`/`ai_providers` plugin category.**

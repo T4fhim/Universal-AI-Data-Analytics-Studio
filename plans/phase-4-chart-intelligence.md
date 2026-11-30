@@ -1,6 +1,6 @@
 # Phase 4 — Chart intelligence: automatic, per-dataset visualization selection
 
-**Status: DRAFT, all four §6 decisions answered (2026-10-28); CI.0 done (`plans/phase-4-ci0-findings.md`, §6 has the measurements); CI.1 (fingerprint), CI.2 (`ChartFit`) and CI.8a (the ECharts foundation, no chart ported yet) are built (§3.1, §3.3 and §3.7, "As built"); CI.3/CI.4 and the first port wave CI.8b are next. Revised the same day: renderer order is ECharts (core), Plotly (second),
+**Status: DRAFT, all four §6 decisions answered (2026-10-28); CI.0 done (`plans/phase-4-ci0-findings.md`, §6 has the measurements); CI.1 (fingerprint), CI.2 (`ChartFit`), CI.3 (recommender v2) and CI.8a (the ECharts foundation, no chart ported yet) are built (§3.1, §3.3, §3.4 and §3.7, "As built"); CI.4 and the first port wave CI.8b are next. Revised the same day: renderer order is ECharts (core), Plotly (second),
 D3 (third), as the user decided.** Nothing in this plan is built. It extends Phase 4 step 7 (the Tier-1
 chart catalogue, complete) and is referenced from `plans/web-transition-glass-box-studio.md` as Phase 4.9.
 It is step 8 of `plans/phase-4-design-reference.md` §7; the design-language skill moved to step 9.
@@ -236,6 +236,36 @@ the terms, never written separately:
 Weights live in versioned config and are **tuned against the gold set (§4), not by feel**. `ChartSuggestion` keeps its
 current shape (`chart_type`, `columns`, `reason`, `score`) and gains `params` (field → column: a bare `columns` list cannot name a builder parameter, CI.0 finding 1), `variant`, `terms`, `intent`, so `GuidanceService`
 and its tests are untouched.
+
+**As built (CI.3, 2026-11-30).** Stage 3 is `uadas_core/visualization/chart_candidates.py` (`generate_candidates`: every chart
+x non-explicit variant x column binding that passes the hard constraints), stages 2 and 4 are `chart_recommender.py`
+(`dataset_intents`, `recommend_from_fingerprint`, `RECOMMENDER_VERSION = 1`; `recommend_charts(dataframe, max_suggestions)` keeps
+its signature and fingerprints the frame). `ChartSuggestion` keeps its four fields and gains `params`, `variant`, `intent`,
+`terms`; `score` stays on GuidanceService's 0-10 scale (ten times the weighted terms after diversity). Where it differs from the
+text above:
+
+- A seventh term, **`coverage`** (the share of the dataset's chartable columns a chart shows): it is what lets a specialised
+  chart beat a generic one (a candlestick of six OHLC columns over a line of two). `effectiveness` is a new declared field,
+  `ChartFit.encoding` (`position > length > angle > area > hue`), not a table in the recommender. A slot matched by a required
+  name hint scores full `signal` (the names say what the data is for; without it a bubble of prices outranked the candlestick).
+- Candidates whose best intent the dataset does not support are dropped (a line with a measure as x and no time column).
+- **On a sampled fingerprint a hard need is not offered** (CI.2 left it to the dataset gate): a sample can miss the one
+  negative row a treemap's builder refuses, so above `SAMPLE_ROWS` no treemap, bubble, area line, funnel, valued pie or stacked
+  value is suggested until a whole-file minimum reaches the fingerprint (the API's DuckDB pass can add one). A `unique` slot also
+  refuses any null (every null of a label is the same `(missing)` level); a sampled axis is unique by the `unique_key` class,
+  which tolerates 5 % repeats.
+- Bounds: 8 columns per slot by salience (strongest correlation, then position), 64 bindings per chart variant ranked by the
+  sum of per-slot ranks (not `itertools.product`'s order, which kept only the first slot's best column), hierarchies paired
+  from the uncapped list. Measured: at most 109 ms from a cached fingerprint (the 200-column case; budget 200 ms, test 400 ms).
+- **Gold set (all 29 cases):** top-3 hit 100 %, `preferred` (new field: candlestick, treemap, waterfall, funnel, bubble, KPI on
+  the six specialist cases) 0 missed, unbuildable 0, forbidden 0, avoided columns 0, wrong empty 0; at least three distinct types
+  in every top five where three exist. Baseline was 96.4 % with 4 forbidden, 3 avoided and 7 of 14 types reachable.
+- Found and fixed on the way: the pie grid built a domain of `-5.6e-17` for 4 or 5 panels and Plotly refused it
+  (`categorical_charts.py`, clamped); on an exact frame the fingerprint let an approximate HyperLogLog count raise an exact
+  distinct count, which could fake a unique column (fixed, `FINGERPRINT_VERSION` 3). Both have regression tests.
+- Not built: a goal or column selection narrowing the intents (CI.5), group separation as a comparison signal (no statistic in
+  the fingerprint yet), the correlation heatmap (still undeclared, §3.3). `test_chart_recommender.py`'s coverage test changed
+  from `==` the seven old types to `>=` them, on purpose (the seven-type ceiling was CI.0's finding 4).
 
 ### 3.5 Use-case map: what each chart is for, and what it needs
 

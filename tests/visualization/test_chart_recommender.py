@@ -65,6 +65,8 @@ _CANDIDATE_FRAMES: list[pd.DataFrame] = [
     pd.DataFrame({"region": ["east", "west", "north"] * 4, "sales": range(12)}),
     pd.DataFrame({"region": ["east", "west", "north"] * 4}),
     pd.DataFrame({"value": range(20)}),
+    # CI.3: a histogram needs 30 rows (ChartFit.min_rows), so one frame is long enough to have a distribution.
+    pd.DataFrame({"value": [float(v % 13) * 1.5 + v / 7 for v in range(40)]}),
 ]
 
 
@@ -81,14 +83,20 @@ def test_every_recommendation_resolves_in_the_chart_registry(
 def test_every_recommend_charts_branch_is_covered_by_the_candidate_frames() -> None:
     """Sanity check on the fixture set above, not recommend_charts itself:
     fails loudly if a future edit to _CANDIDATE_FRAMES stops exercising one
-    of recommend_charts's seven suggestion kinds, which would silently
+    of the seven chart kinds milestone 11's rules suggested, which would silently
     weaken test_every_recommendation_resolves_in_the_chart_registry's
-    per-dataframe coverage."""
+    per-dataframe coverage.
+
+    CI.3 changed ``==`` to ``>=``: the old rules could suggest *only* these seven, which CI.0 recorded as
+    the defect (candlestick, treemap, waterfall, funnel, radar, bubble and KPI were never suggested), so
+    the recommender now draws from every chart with a ``ChartFit`` and this set is a floor, not the whole
+    answer. ``heatmap`` is the pivot mode now (two dimensions), the correlation mode not being declared.
+    """
     all_suggestions = itertools.chain.from_iterable(
         recommend_charts(df, max_suggestions=100) for df in _CANDIDATE_FRAMES
     )
     seen_types = {s.chart_type for s in all_suggestions}
-    assert seen_types == {
+    assert seen_types >= {
         "line",
         "scatter",
         "heatmap",

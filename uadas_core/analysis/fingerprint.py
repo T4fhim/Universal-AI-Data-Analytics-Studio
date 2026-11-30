@@ -59,7 +59,9 @@ from scipy import stats as scipy_stats
 _logger = logging.getLogger(__name__)
 
 # Bump on ANY change to a rule, threshold or field below: a cached recommendation set is keyed on it.
-FINGERPRINT_VERSION = 2  # 2: ColumnFingerprint.row_order, name_tokens public (CI.2)
+# 2: ColumnFingerprint.row_order, name_tokens public (CI.2). 3: an exact frame ignores the approximate
+# whole-dataset distinct count (CI.3).
+FINGERPRINT_VERSION = 3
 
 # The most rows a fingerprint is computed from. A bigger frame is sampled down (uniformly, seeded).
 SAMPLE_ROWS = 100_000
@@ -720,8 +722,11 @@ def _classify(
 
     sample_distinct = _distinct(non_null)
     distinct = sample_distinct
-    if stats is not None and stats.distinct_count is not None:
+    if not exact and stats is not None and stats.distinct_count is not None:
         # The sample's own count is a hard lower bound; the approximate whole-dataset count can only add.
+        # Only on a sample: when the frame is the whole dataset its own count is exact, and a HyperLogLog
+        # overcount could make a column with a repeated value look unique (a line's x axis, a funnel's
+        # stage), which the recommender treats as a hard constraint (found by the CI.3 review).
         distinct = max(sample_distinct, int(stats.distinct_count))
     distinct = min(distinct, max(est_non_null, sample_distinct))
     cardinality = _cardinality(distinct, est_non_null)
