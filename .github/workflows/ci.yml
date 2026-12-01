@@ -83,6 +83,7 @@ jobs:
           uadas_core/visualization/chart_fit.py uadas_core/visualization/chart_registry.py
           uadas_core/visualization/base_option_builder.py
           uadas_core/visualization/chart_candidates.py uadas_core/visualization/chart_recommender.py
+          uadas_core/visualization/render_plan.py
           --ignore-missing-imports --follow-imports=silent
 
       - name: Collected-test count is not silently shrinking

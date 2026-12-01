@@ -1,6 +1,6 @@
 # Phase 4 — Chart intelligence: automatic, per-dataset visualization selection
 
-**Status: DRAFT, all four §6 decisions answered (2026-10-28); CI.0 done (`plans/phase-4-ci0-findings.md`, §6 has the measurements); CI.1 (fingerprint), CI.2 (`ChartFit`), CI.3 (recommender v2) and CI.8a (the ECharts foundation, no chart ported yet) are built (§3.1, §3.3, §3.4 and §3.7, "As built"); CI.4 and the first port wave CI.8b are next. Revised the same day: renderer order is ECharts (core), Plotly (second),
+**Status: DRAFT, all four §6 decisions answered (2026-10-28); CI.0 done (`plans/phase-4-ci0-findings.md`, §6 has the measurements); CI.1 (fingerprint), CI.2 (`ChartFit`), CI.3 (recommender v2), CI.4a (the render plan and the reduction it may use) and CI.8a (the ECharts foundation, no chart ported yet) are built (§3.1, §3.3, §3.4, §3.6 and §3.7, "As built"); CI.4b (executor, job, cache) and the first port wave CI.8b are next. Revised the same day: renderer order is ECharts (core), Plotly (second),
 D3 (third), as the user decided.** Nothing in this plan is built. It extends Phase 4 step 7 (the Tier-1
 chart catalogue, complete) and is referenced from `plans/web-transition-glass-box-studio.md` as Phase 4.9.
 It is step 8 of `plans/phase-4-design-reference.md` §7; the design-language skill moved to step 9.
@@ -312,6 +312,21 @@ partial results. Where only a sample is possible (a scatter), the response says 
 `rows_total` already exist) and the UI keeps showing it. `render_max_rows` (5,000) and `render_max_figure_bytes`
 (2 MiB) stay as the outer bounds. The thresholds are config keys (the three-place rule in CLAUDE.md).
 
+**As built (CI.4a, 2026-11-30).** `uadas_core/visualization/render_plan.py`: `render_plan(chart_type, fit, spec, row_count,
+max_rows) -> RenderPlan{renderer, strategy, reason}` (strategies `as_is | reduce | sample`, reasons a closed enum:
+`within_limit | exact_reduction | count_mode | row_level`), `reduction_for(chart_type, spec) -> GroupReduction | None`, and
+`apply_reduction`, the pandas reference (group by the keys with `dropna=False, observed=True`, sum with `min_count=1`, categorical
+dtypes kept; a treemap's negative refused first with the builder's own message; a frame the builder would refuse anyway, a missing
+or non-numeric column, returned unchanged). `REDUCER_VERSION = 1`. Reduces exactly the sum modes of bar (plain, stacked, grouped,
+paired), pie (plain, panels), treemap and pivot heatmap (decision 5). Proved by a Hypothesis equivalence test
+(`tests/visualization/test_render_plan.py`, 150 examples over the 8 shapes: missing keys and values, negatives, 20 categories so
+the top-14 + Other fold runs, date and categorical keys): the unchanged builder gives the identical figure, or the identical
+refusal, from the reduced frame. Values are drawn as multiples of 1/4 so sums are exact; on arbitrary floats, pre-summing changes
+the last bits and can swap two bars of equal height. Not built here: the executor, job and cache (4b), the API response (4c).
+Pre-existing, not changed: the bar, pie and treemap builders group a categorical column with pandas' deprecated
+`observed=False` default (unused levels appear as zero); the equivalence holds both before and after pandas 3 flips it, because
+the reduced frame keeps the same dtype.
+
 ### 3.7 Renderers and adapters
 
 A closed registry on the client, in preference order: `renderers = { echarts, plotly, d3, component }` (`component` = the HTML pieces such as
@@ -458,6 +473,28 @@ feature; CI.7 (AI) and CI.10 (D3) come after. This reverses design decision 9 (P
 4. **The shelf: answered.** One "Suggested" shelf inside Visualize, built from existing components.
 
 No decision is pending; what remains open is listed in §8 and §9 and is settled by the step that depends on it.
+
+**CI.4 decisions (answered 2026-11-30, after a read-only `security-reviewer` and `ecc:architect` pass):**
+
+5. **Engine: pyarrow, not DuckDB.** CI.4 reduces only charts whose aggregate decomposes per batch (sum mode of bar, pie,
+   treemap and the pivot heatmap), so a per-batch pyarrow `group_by` plus a merge is exact: no SQL is written, no tenant column
+   name reaches a query, and the `duckdb-only-in-the-fingerprint-module` contract stays as it is. DuckDB returns with the first
+   holistic aggregate (an exact median for a box plot, CI.8d), and then the security ruling applies: one shared locked-down
+   engine module that the fingerprint and the reducers import, columns renamed `c0..cN` before registering, every spec number a
+   bound parameter, about 1 GB memory, a watchdog calling `interrupt()`, capped group counts and label lengths, and `duckdb`
+   added to the sandbox-boundary probe.
+6. **Quota: the dataset owner's.** A reduce job counts against the dataset owner's job-seconds quota, so a viewer opening a
+   shared chart is never charged; over quota, the chart renders as the labelled sample.
+7. **A failed reduce job is retried once**, then the chart keeps the sample with a stated reason until the reducer version
+   changes.
+8. **While the job runs, the chart shows today's first-rows sample, labelled as partial,** and is replaced when the job ends.
+
+Split (from the architect pass): **4a** core `render_plan.py` (`render_plan`, `reduction_for`, a pandas reference
+`apply_reduction`) and an equivalence test (`build(full)` equals `build(apply_reduction(full))`); **4b** the API pyarrow
+executor, a `REDUCE_CHART` job kind (jobs migration `0004`; CI.5's becomes `0005`), the job row as the cache index (idempotency
+key `rd:<dataset>:<spec hash>:<reducer version>`), the reduced Parquet under a never-reused key, fenced writes; **4c**
+`ChartRenderOut` gains the plan and the job id, `ApiConfig` keys, OpenAPI regenerated. Count modes, histogram, box, scatter,
+line and the row-order charts stay sampled until their ECharts builders take reduced input (CI.8).
 
 ## 7. Risks
 
