@@ -12,6 +12,7 @@ Layouts (``<org>`` is the organization UUID; the prefix is enforced, not convent
 
     <org>/datasets/<dataset_id>/original/<uuid4hex>          uploaded original (immutable)
     <org>/datasets/<dataset_id>/frames/<save_token>.parquet  materialised frame (immutable)
+    <org>/datasets/<dataset_id>/reductions/<token>.parquet   a chart's reduced frame (immutable)
     <org>/projects/<project_id>/workspace/<save_token>/workspace.db   workspace metadata
     <org>/exports/<report_id>/<uuid4hex>.<ext>               generated report file
 
@@ -154,6 +155,21 @@ def dataset_frame_key(
     dataset = uuid_text(dataset_id, "dataset id")
     return check_key(
         org, f"{org}/datasets/{dataset}/frames/{_token(save_token)}.parquet"
+    )
+
+
+def dataset_reduction_key(
+    organization: OrganizationRef, dataset_id: Any, token: str
+) -> str:
+    """Key for one reduced frame of a dataset (chart intelligence CI.4b), written by the attempt ``token``.
+
+    Under the dataset's own directory on purpose: deleting the dataset queues that directory, so its
+    reductions go with it and no separate sweep is needed.
+    """
+    org = organization_id(organization)
+    dataset = uuid_text(dataset_id, "dataset id")
+    return check_key(
+        org, f"{org}/datasets/{dataset}/reductions/{_token(token)}.parquet"
     )
 
 

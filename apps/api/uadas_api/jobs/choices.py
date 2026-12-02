@@ -35,6 +35,9 @@ class JobKind(models.TextChoices):
     RUN_OPERATION = "run_operation", "Run a stage operation"
     # Render a Report row to its file in object storage: ``uadas_api.exports.service``.
     BUILD_REPORT = "build_report", "Build a report"
+    # Reduce a dataset exactly to one row per group for a chart (chart intelligence CI.4b):
+    # ``uadas_api.stages.reduce``. The succeeded row is the cache entry of the reduced frame.
+    REDUCE_CHART = "reduce_chart", "Reduce a dataset for a chart"
 
 
 class JobStatus(models.TextChoices):

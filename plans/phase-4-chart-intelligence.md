@@ -1,7 +1,7 @@
 # Phase 4 — Chart intelligence: automatic, per-dataset visualization selection
 
-**Status: DRAFT, all four §6 decisions answered (2026-10-28); CI.0 done (`plans/phase-4-ci0-findings.md`, §6 has the measurements); CI.1 (fingerprint), CI.2 (`ChartFit`), CI.3 (recommender v2), CI.4a (the render plan and the reduction it may use) and CI.8a (the ECharts foundation, no chart ported yet) are built (§3.1, §3.3, §3.4, §3.6 and §3.7, "As built"); CI.4b (executor, job, cache) and the first port wave CI.8b are next. Revised the same day: renderer order is ECharts (core), Plotly (second),
-D3 (third), as the user decided.** Nothing in this plan is built. It extends Phase 4 step 7 (the Tier-1
+**Status: DRAFT, all four §6 decisions answered (2026-10-28); CI.0 done (`plans/phase-4-ci0-findings.md`, §6 has the measurements); CI.1 (fingerprint), CI.2 (`ChartFit`), CI.3 (recommender v2), CI.4a (the render plan and the reduction it may use), CI.4b (the pyarrow executor, the `reduce_chart` job and its cache) and CI.8a (the ECharts foundation, no chart ported yet) are built (§3.1, §3.3, §3.4, §3.6 and §3.7, "As built"); CI.4c (the render serves the plan and the reduction) and the first port wave CI.8b are next. Revised the same day: renderer order is ECharts (core), Plotly (second),
+D3 (third), as the user decided.** It extends Phase 4 step 7 (the Tier-1
 chart catalogue, complete) and is referenced from `plans/web-transition-glass-box-studio.md` as Phase 4.9.
 It is step 8 of `plans/phase-4-design-reference.md` §7; the design-language skill moved to step 9.
 Branch of record: `phase-4/instrument-design-system`.
@@ -326,6 +326,23 @@ the last bits and can swap two bars of equal height. Not built here: the executo
 Pre-existing, not changed: the bar, pie and treemap builders group a categorical column with pandas' deprecated
 `observed=False` default (unused levels appear as zero); the equivalence holds both before and after pandas 3 flips it, because
 the reduced frame keeps the same dtype.
+
+**As built (CI.4b, 2026-12-01).** `apps/api/uadas_api/stages/reduce.py`: `reduce_parquet` streams the stored frame in record
+batches, renames the columns `c0..cN`, groups each batch with pyarrow (`sum`, `min_count=1`, NaN made null first because pandas
+skips it), compacts the partials past 400k rows, and hands the small merged frame to the core's `apply_reduction`, so ordering
+and dtypes match the reference by construction (the file's pandas metadata, cut to the kept columns and without its index,
+restores nullable and string dtypes). Closed outcomes: `reduced`, `not_reducible` (missing or repeated column, a value that is
+not an integer or a float, a nested or ungroupable key), `negative_values` (a treemap), `too_many_groups` (over 100,000). Job
+kind `reduce_chart` (jobs migration `0004`, pinned; capability `read`, so a viewer starts it and the project's organization,
+which owns the dataset, is billed): the object goes to `<org>/datasets/<id>/reductions/j<attempt>-<job>.parquet` (deleted with
+the dataset; earlier attempts' keys retired; `on_abandon` queues every attempt's key) and the result holds ids, the key, its
+SHA-256 and the row count only. The cache is the job row: `request_reduction` looks up `rd:<dataset hex>:<sha16 of keys, value,
+non_negative>:v<REDUCER_VERSION>` (a bar and a pie over the same columns share it), retries a failed or cancelled job once as
+`...:r1`, and answers `ready | pending | unavailable` with a closed reason (`over_quota`, `forbidden`, `failed`, or the outcome);
+`load_reduced` reads the frame back with its SHA-256 verified. Storage reconciliation counts a succeeded reduction's key as
+owned. Proved by `apps/api/tests/test_stages_reduce.py` (28 tests; a Hypothesis parity property over 5 chart shapes with random
+row groups and batch sizes, exact against `apply_reduction` of the stored frame; end to end, the unchanged bar builder draws the
+same figure from the stored reduction as from the whole stored frame). Not built here: the render serving it (4c).
 
 ### 3.7 Renderers and adapters
 

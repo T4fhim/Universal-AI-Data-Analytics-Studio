@@ -38,6 +38,7 @@ EXPECTED_MIGRATIONS: dict[str, list[str]] = {
         "0001_initial",
         "0002_job_not_before",
         "0003_job_kinds_run_operation_build_report",
+        "0004_job_kind_reduce_chart",  # chart intelligence CI.4b
     ],
 }
 MODEL_APPS = tuple(EXPECTED_MIGRATIONS)

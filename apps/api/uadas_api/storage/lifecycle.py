@@ -325,6 +325,8 @@ def reconcile_tenant_storage(
     finds is a separate, deliberate step (``purge_orphaned_objects`` for queued entries).
     """
     from uadas_api.exports.models import Report
+    from uadas_api.jobs.choices import JobKind, JobStatus
+    from uadas_api.jobs.models import Job
     from uadas_api.workspaces.models import DatasetRecord
 
     handle = store or get_store(organization)
@@ -344,6 +346,15 @@ def reconcile_tenant_storage(
         .values_list("pk", "storage_key")
     ):
         expected[key] = RowFinding("exports.Report", str(pk), key)
+    # A chart's reduced frame (CI.4b) is referenced by the succeeded job that is its cache entry.
+    for pk, result in (
+        Job.objects.for_organization(organization)
+        .filter(kind=JobKind.REDUCE_CHART, status=JobStatus.SUCCEEDED)
+        .values_list("pk", "result")
+    ):
+        key = result.get("storage_key") if isinstance(result, dict) else None
+        if isinstance(key, str):
+            expected[key] = RowFinding("jobs.Job", str(pk), key)
     for pk, manifest in WorkspaceHead.objects.for_organization(
         organization
     ).values_list("pk", "manifest"):

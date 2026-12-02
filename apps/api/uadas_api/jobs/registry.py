@@ -102,6 +102,7 @@ _HANDLER_PATHS: dict[str, str] = {
     JobKind.INGEST_DATASET.value: "uadas_api.ingest.service:HANDLER",
     JobKind.RUN_OPERATION.value: "uadas_api.stages.run:HANDLER",
     JobKind.BUILD_REPORT.value: "uadas_api.exports.service:HANDLER",
+    JobKind.REDUCE_CHART.value: "uadas_api.stages.reduce:HANDLER",
 }
 
 _overrides: dict[str, JobHandler] = {}
