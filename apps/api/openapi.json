@@ -51,6 +51,16 @@
         "title": "AssumptionsOut",
         "type": "object"
       },
+      "CacheState": {
+        "description": "Where the reduction of one chart stands, for the render.",
+        "enum": [
+          "ready",
+          "pending",
+          "unavailable"
+        ],
+        "title": "CacheState",
+        "type": "string"
+      },
       "CatalogOut": {
         "properties": {
           "operations": {
@@ -258,11 +268,47 @@
         "type": "object"
       },
       "ChartRenderOut": {
+        "description": "A rendered chart. ``sampled`` is true whenever the figure is drawn from fewer rows than the dataset has.\n\nWhen ``plan.strategy`` is ``reduce``, ``reduction`` says where the exact reduction is: ``ready`` (the figure\nis drawn from it, so it covers every row: ``rows_used == rows_total``), ``pending`` (its job,\n``reduction_job_id``, is running and the figure is the first-rows sample meanwhile) or ``unavailable`` (the\nsample stays, for the closed ``reduction_reason``). All three are ``null`` for any other strategy.",
         "properties": {
           "figure": {
             "additionalProperties": true,
             "title": "Figure",
             "type": "object"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/RenderPlanOut"
+          },
+          "reduction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CacheState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reduction_job_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reduction Job Id"
+          },
+          "reduction_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnavailableReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "rows_total": {
             "title": "Rows Total",
@@ -281,7 +327,8 @@
           "figure",
           "rows_used",
           "rows_total",
-          "sampled"
+          "sampled",
+          "plan"
         ],
         "title": "ChartRenderOut",
         "type": "object"
@@ -1481,6 +1528,17 @@
         "title": "PipelineNodeOut",
         "type": "object"
       },
+      "PlanReason": {
+        "description": "Why the plan was chosen. A closed set, so a reason never carries tenant text.",
+        "enum": [
+          "within_limit",
+          "exact_reduction",
+          "count_mode",
+          "row_level"
+        ],
+        "title": "PlanReason",
+        "type": "string"
+      },
       "PreviewOut": {
         "properties": {
           "columns": {
@@ -1706,6 +1764,36 @@
         ],
         "title": "RecipeSummaryOut",
         "type": "object"
+      },
+      "RenderPlanOut": {
+        "description": "The plan the render followed (``uadas_core.visualization.render_plan``): computed per call, never stored.\n\n``renderer`` is the chart's preferred renderer; until a chart's ECharts option is served (CI.8), ``figure`` is\nalways the Plotly figure and every built-in chart's plan names ``plotly``.",
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/PlanReason"
+          },
+          "renderer": {
+            "$ref": "#/components/schemas/Renderer"
+          },
+          "strategy": {
+            "$ref": "#/components/schemas/Strategy"
+          }
+        },
+        "required": [
+          "renderer",
+          "strategy",
+          "reason"
+        ],
+        "title": "RenderPlanOut",
+        "type": "object"
+      },
+      "Renderer": {
+        "description": "A renderer that can draw a chart. Closed: the client never picks one from user input.\n\n``d3`` is reserved for the first chart neither library draws (CI.10) and is not a member yet.",
+        "enum": [
+          "echarts",
+          "plotly"
+        ],
+        "title": "Renderer",
+        "type": "string"
       },
       "ReportAcceptedOut": {
         "properties": {
@@ -2057,6 +2145,16 @@
         "title": "StageResultOut",
         "type": "object"
       },
+      "Strategy": {
+        "description": "What the render does with the data.",
+        "enum": [
+          "as_is",
+          "reduce",
+          "sample"
+        ],
+        "title": "Strategy",
+        "type": "string"
+      },
       "SummaryOut": {
         "properties": {
           "column_count": {
@@ -2209,6 +2307,19 @@
         ],
         "title": "TileOut",
         "type": "object"
+      },
+      "UnavailableReason": {
+        "description": "Why a chart keeps the sample. Closed, so a render can state it without tenant text.",
+        "enum": [
+          "over_quota",
+          "forbidden",
+          "failed",
+          "not_reducible",
+          "negative_values",
+          "too_many_groups"
+        ],
+        "title": "UnavailableReason",
+        "type": "string"
       },
       "UploadAcceptedOut": {
         "properties": {

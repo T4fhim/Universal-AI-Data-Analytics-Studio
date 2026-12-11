@@ -78,6 +78,7 @@ from uadas_api.stages import frames
 from uadas_api.storage import keys, lifecycle
 from uadas_api.storage.errors import InvalidKeyError
 from uadas_api.storage.store import StoredObject, TenantObjectStore, get_store
+from uadas_api.web.config import ApiConfig, api_config
 from uadas_api.workspaces.models import DatasetRecord, Project
 from uadas_core.visualization.render_plan import (
     REDUCER_VERSION,
@@ -88,8 +89,10 @@ from uadas_core.visualization.render_plan import (
 _logger = logging.getLogger(__name__)
 
 FRAME_CONTENT_TYPE = "application/vnd.apache.parquet"
-# A reduction with more groups than this is not stored: no chart draws that many, and the sample is honest.
-MAX_GROUPS = 100_000
+# A reduction with more groups than this is not stored: no chart draws that many, and the sample is honest. The
+# default of ``reduce_parquet``; the job reads the operator's ``ApiConfig.reduce_max_groups``. (``_COMPACT_ROWS``
+# stays fixed: a larger cap only compacts more often.)
+MAX_GROUPS = ApiConfig.reduce_max_groups
 MAX_KEYS = 8  # a treemap's path is the longest key list a builder takes
 MAX_NAME_CHARS = 1_024
 # Retries after a failed or cancelled job (decision 7): one.
@@ -389,6 +392,7 @@ def run_reduction(ctx: JobContext) -> Completion:
             reduced = reduce_parquet(
                 frames.parquet_file(handle),
                 _reduction_of(params),
+                max_groups=api_config().reduce_max_groups,
                 checkpoint=ctx.check_cancelled,
             )
     except (pa.ArrowException, OSError) as error:

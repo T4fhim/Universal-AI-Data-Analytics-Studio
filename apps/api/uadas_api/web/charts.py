@@ -14,6 +14,14 @@ capped at ``render_max_figure_bytes``. That keeps a dashboard tile one round tri
 is the ``visualize`` stage's ``build_chart`` operation, which *is* a job. Render is throttled per
 user and organization (``render`` scope).
 
+**Reduce, do not sample** (chart intelligence CI.4c): each render computes the core's
+``render_plan``. When the dataset has more rows than the cap and the chart sums per group, the render
+asks the reduction cache (:mod:`uadas_api.stages.reduce`, a ``reduce_chart`` job whose row is the
+cache entry) and draws the stored exact reduction once it is ready; until then, or when it cannot be
+made, it draws the same first-rows sample as before and says why (``reduction``,
+``reduction_reason``). The request never reduces the whole frame itself: the 5,000-row synchronous
+bound above still holds.
+
 Roles: viewer renders and reads; editor creates, edits and deletes.
 """
 
@@ -21,9 +29,11 @@ from __future__ import annotations
 
 import datetime
 import json
+import logging
 import uuid
 from typing import Annotated, Any
 
+import pandas as pd  # type: ignore[import-untyped]
 from django.db import transaction
 from django.http import HttpRequest
 from ninja import Query, Router, Schema, Status
@@ -31,8 +41,8 @@ from pyarrow import ArrowException
 from pydantic import Field, StringConstraints
 
 from uadas_api import core_bridge
-from uadas_api.accounts.models import Role
-from uadas_api.stages import frames
+from uadas_api.accounts.models import Membership, Role
+from uadas_api.stages import frames, reduce
 from uadas_api.storage.errors import ObjectNotFoundError, StorageError
 from uadas_api.storage.store import get_store
 from uadas_api.web import throttle
@@ -42,8 +52,17 @@ from uadas_api.web.pagination import Page, PageParams
 from uadas_api.web.scope import in_project, member, project_of, scoped, user_of
 from uadas_api.workspaces.models import ChartSpec, DatasetRecord, Project
 from uadas_core.core.exceptions import ServiceError
+from uadas_core.visualization.chart_fit import Renderer
 from uadas_core.visualization.chart_registry import get_chart, list_charts
+from uadas_core.visualization.render_plan import (
+    PlanReason,
+    RenderPlan,
+    Strategy,
+    reduction_for,
+    render_plan,
+)
 
+_logger = logging.getLogger(__name__)
 router = Router(tags=["charts"])
 _BASE = "/organizations/{org_id}/projects/{project_id}/charts"
 
@@ -76,11 +95,35 @@ class ChartOut(Schema):
     created_at: datetime.datetime
 
 
+class RenderPlanOut(Schema):
+    """The plan the render followed (``uadas_core.visualization.render_plan``): computed per call, never stored.
+
+    ``renderer`` is the chart's preferred renderer; until a chart's ECharts option is served (CI.8), ``figure`` is
+    always the Plotly figure and every built-in chart's plan names ``plotly``.
+    """
+
+    renderer: Renderer
+    strategy: Strategy
+    reason: PlanReason
+
+
 class ChartRenderOut(Schema):
+    """A rendered chart. ``sampled`` is true whenever the figure is drawn from fewer rows than the dataset has.
+
+    When ``plan.strategy`` is ``reduce``, ``reduction`` says where the exact reduction is: ``ready`` (the figure
+    is drawn from it, so it covers every row: ``rows_used == rows_total``), ``pending`` (its job,
+    ``reduction_job_id``, is running and the figure is the first-rows sample meanwhile) or ``unavailable`` (the
+    sample stays, for the closed ``reduction_reason``). All three are ``null`` for any other strategy.
+    """
+
     figure: dict[str, Any]
     rows_used: int
     rows_total: int
     sampled: bool
+    plan: RenderPlanOut
+    reduction: reduce.CacheState | None = None
+    reduction_reason: reduce.UnavailableReason | None = None
+    reduction_job_id: uuid.UUID | None = None
 
 
 def _check_spec(chart_type: str, spec: dict[str, Any]) -> None:
@@ -276,17 +319,29 @@ def charts_render(
         registration = get_chart(chart.chart_type)
     except ServiceError:
         raise ApiError(422, "This chart type is no longer available.") from None
+    plan = render_plan(
+        chart.chart_type,
+        registration.fit,
+        spec,
+        record.row_count,
+        cfg.render_max_rows,
+    )
+    cached, frame = _reduced(project, membership, record, chart.chart_type, spec, plan)
+    if frame is None:
+        try:
+            with frames.open_frame(get_store(record.organization_id), record) as handle:
+                pf = frames.parquet_file(handle)
+                columns = _referenced_columns(spec) or frames.column_names(pf)
+                frame = frames.read_sample(pf, columns, cfg.render_max_rows)
+        except ObjectNotFoundError:
+            raise not_found() from None
+        except (StorageError, ArrowException, OSError):
+            raise ApiError(503, "The dataset could not be read.") from None
+        rows_used = len(frame)
+    else:
+        rows_used = record.row_count  # an exact reduction stands for every row
     try:
-        with frames.open_frame(get_store(record.organization_id), record) as handle:
-            pf = frames.parquet_file(handle)
-            columns = _referenced_columns(spec) or frames.column_names(pf)
-            sample = frames.read_sample(pf, columns, cfg.render_max_rows)
-    except ObjectNotFoundError:
-        raise not_found() from None
-    except (StorageError, ArrowException, OSError):
-        raise ApiError(503, "The dataset could not be read.") from None
-    try:
-        figure = registration.chart_class.build(sample, **spec)
+        figure = registration.chart_class.build(frame, **spec)
         if chart.title:
             figure.update_layout(title=chart.title)
         encoded = figure.to_json()
@@ -296,7 +351,49 @@ def charts_render(
         raise ApiError(422, "The chart is too large to render.")
     return ChartRenderOut(
         figure=json.loads(encoded),
-        rows_used=len(sample),
+        rows_used=rows_used,
         rows_total=record.row_count,
-        sampled=len(sample) < record.row_count,
+        sampled=rows_used < record.row_count,
+        plan=RenderPlanOut(
+            renderer=plan.renderer, strategy=plan.strategy, reason=plan.reason
+        ),
+        reduction=cached.state if cached else None,
+        reduction_reason=cached.reason if cached else None,
+        reduction_job_id=cached.job.pk if cached and cached.job else None,
     )
+
+
+def _reduced(
+    project: Project,
+    membership: Membership,
+    record: DatasetRecord,
+    chart_type: str,
+    spec: dict[str, Any],
+    plan: RenderPlan,
+) -> tuple[reduce.CachedReduction | None, pd.DataFrame | None]:
+    """The cache answer and, when it is ``ready``, the stored reduced frame (decisions 6 to 8 of the plan).
+
+    Only a ``reduce`` plan asks the cache. Asking starts the ``reduce_chart`` job (billed to the project's
+    organization, which owns the dataset) or its one retry; anything but a stored frame leaves the caller drawing
+    the labelled sample. A stored frame that cannot be read back (deleted, or its SHA-256 no longer matches) is
+    reported as ``failed`` rather than an error: the sample still draws.
+    """
+    reduction = reduction_for(chart_type, spec)
+    if plan.strategy is not Strategy.REDUCE or reduction is None:
+        return None, None
+    cached = reduce.request_reduction(
+        project=project, actor=user_of(membership), record=record, reduction=reduction
+    )
+    if cached.state is not reduce.CacheState.READY or cached.job is None:
+        return cached, None
+    try:
+        return cached, reduce.load_reduced(cached.job)
+    except (ValueError, StorageError, ArrowException, OSError) as error:
+        # The class only: a storage or pyarrow message can carry a key or a column name.
+        _logger.warning(
+            "a stored reduction could not be read (%s)", type(error).__name__
+        )
+        failed = reduce.CachedReduction(
+            reduce.CacheState.UNAVAILABLE, cached.job, reduce.UnavailableReason.FAILED
+        )
+        return failed, None

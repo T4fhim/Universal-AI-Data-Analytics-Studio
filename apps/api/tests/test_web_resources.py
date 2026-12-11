@@ -16,9 +16,13 @@ import pytest
 from web_support import SAMPLE, World, error_code, make_world, store_dataset
 
 from uadas_api.exports.models import Report
+from uadas_api.jobs import services
 from uadas_api.jobs.execution import execute_job
 from uadas_api.jobs.models import Job
+from uadas_api.quotas.choices import UsageKind
+from uadas_api.quotas.errors import QuotaExceededError
 from uadas_api.storage.models import OrphanedObject
+from uadas_api.storage.store import get_store
 from uadas_api.workspaces.models import ChartSpec, Dashboard, DatasetRecord, Project
 
 pytestmark = pytest.mark.django_db
@@ -316,9 +320,20 @@ def test_chart_render_builds_the_figure_from_a_bounded_sample(
         and body["figure"]["layout"]["title"]["text"] == "Value by id"
     )
 
+    assert body["plan"] == {
+        "renderer": "plotly",
+        "strategy": "as_is",
+        "reason": "within_limit",
+    }
+    assert body["reduction"] is None and body["reduction_job_id"] is None
+
     settings.UADAS_API = {"render_max_rows": 4}
     sampled = world.api("viewer").post(f"{url}/{chart_id}/render").json()
     assert sampled["rows_used"] == 4 and sampled["sampled"] is True
+    # A scatter draws rows, not groups: no reduction exists for it, and no job is started.
+    assert sampled["plan"]["strategy"] == "sample"
+    assert sampled["plan"]["reason"] == "row_level" and sampled["reduction"] is None
+    assert not Job.objects.exists()
 
     unbound = world.api("editor").post(url, _chart(world, dataset_id=None)).json()["id"]
     refused = world.api("viewer").post(f"{url}/{unbound}/render")
@@ -337,6 +352,75 @@ def test_chart_render_is_throttled_per_user_and_organization(
     limited = world.api("viewer").post(render)
     assert limited.status_code == 429 and error_code(limited) == "rate_limited"
     assert world.api("admin").post(render).status_code == 200  # another user's budget
+
+
+def _bar(world: World) -> dict[str, Any]:
+    spec = {"category_column": "group", "value_column": "value"}
+    return _chart(world, chart_type="bar", title="", spec=spec)
+
+
+def test_chart_render_draws_the_exact_reduction_once_its_job_has_run(
+    world: World, settings: Any
+) -> None:
+    settings.UADAS_API = {"render_max_rows": 4}
+    url = f"{world.base()}/charts"
+    chart_id = world.api("editor").post(url, _bar(world)).json()["id"]
+    render = f"{url}/{chart_id}/render"
+
+    pending = world.api("viewer").post(render).json()
+    assert pending["plan"] == {
+        "renderer": "plotly",
+        "strategy": "reduce",
+        "reason": "exact_reduction",
+    }
+    assert pending["reduction"] == "pending" and pending["reduction_reason"] is None
+    assert (
+        pending["sampled"] is True and pending["rows_used"] == 4
+    )  # the labelled sample
+    job = Job.objects.get(pk=pending["reduction_job_id"])
+    assert job.created_by == world.viewer.user  # a viewer starts it; the org is billed
+
+    execute_job(job.pk)
+    ready = world.api("viewer").post(render).json()
+    assert ready["reduction"] == "ready"
+    assert ready["reduction_job_id"] == pending["reduction_job_id"]
+    assert ready["rows_used"] == ready["rows_total"] == 10
+    assert ready["sampled"] is False
+    assert Job.objects.count() == 1  # the row is the cache
+
+    settings.UADAS_API = {}  # now the whole dataset fits: drawn as is, and identical
+    whole = world.api("viewer").post(render).json()
+    assert whole["plan"]["strategy"] == "as_is" and whole["reduction"] is None
+    assert ready["figure"] == whole["figure"]
+
+    settings.UADAS_API = {"render_max_rows": 4}
+    job.refresh_from_db()
+    get_store(world.org).delete(job.result["storage_key"])
+    lost = world.api("viewer").post(render)
+    assert lost.status_code == 200  # an unreadable reduction falls back to the sample
+    body = lost.json()
+    assert body["reduction"] == "unavailable" and body["reduction_reason"] == "failed"
+    assert body["sampled"] is True and body["rows_used"] == 4
+
+
+def test_chart_render_over_quota_keeps_the_labelled_sample(
+    world: World, settings: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        raise QuotaExceededError(UsageKind.JOB_SECONDS.value)
+
+    monkeypatch.setattr(services.quotas, "assert_available", refuse)
+    settings.UADAS_API = {"render_max_rows": 4}
+    url = f"{world.base()}/charts"
+    chart_id = world.api("editor").post(url, _bar(world)).json()["id"]
+    rendered = world.api("viewer").post(f"{url}/{chart_id}/render")
+    assert rendered.status_code == 200
+    body = rendered.json()
+    assert body["reduction"] == "unavailable"
+    assert body["reduction_reason"] == "over_quota"
+    assert body["reduction_job_id"] is None
+    assert body["sampled"] is True and body["rows_used"] == 4
+    assert not Job.objects.exists()
 
 
 # ----------------------------------------------------------------------- dashboards

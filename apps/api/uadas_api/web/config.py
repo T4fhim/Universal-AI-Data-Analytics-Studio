@@ -50,6 +50,11 @@ class ApiConfig:
     # 5,000-row plotly-resampler threshold) and returns no more than this many bytes of JSON.
     render_max_rows: int = 5_000
     render_max_figure_bytes: int = 2 * MIB
+    # A chart over more rows than ``render_max_rows`` whose builder sums per group is drawn from an exact
+    # reduction a ``reduce_chart`` job stores (chart intelligence CI.4); one with more groups than this is not
+    # stored and keeps the labelled sample. A finished job's outcome is cached on its row: changing this does
+    # not redo reductions already refused or stored.
+    reduce_max_groups: int = 100_000
     # A stage job refuses a frame with more rows than this (it loads the frame into pandas).
     stage_max_rows: int = 2_000_000
     # A stage result stored on the job row (tables are capped by the renderers; figures here).

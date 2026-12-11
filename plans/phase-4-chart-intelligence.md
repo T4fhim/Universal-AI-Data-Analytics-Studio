@@ -1,6 +1,6 @@
 # Phase 4 — Chart intelligence: automatic, per-dataset visualization selection
 
-**Status: DRAFT, all four §6 decisions answered (2026-10-28); CI.0 done (`plans/phase-4-ci0-findings.md`, §6 has the measurements); CI.1 (fingerprint), CI.2 (`ChartFit`), CI.3 (recommender v2), CI.4a (the render plan and the reduction it may use), CI.4b (the pyarrow executor, the `reduce_chart` job and its cache) and CI.8a (the ECharts foundation, no chart ported yet) are built (§3.1, §3.3, §3.4, §3.6 and §3.7, "As built"); CI.4c (the render serves the plan and the reduction) and the first port wave CI.8b are next. Revised the same day: renderer order is ECharts (core), Plotly (second),
+**Status: DRAFT, all four §6 decisions answered (2026-10-28); CI.0 done (`plans/phase-4-ci0-findings.md`, §6 has the measurements); CI.1 (fingerprint), CI.2 (`ChartFit`), CI.3 (recommender v2), CI.4a (the render plan and the reduction it may use), CI.4b (the pyarrow executor, the `reduce_chart` job and its cache), CI.4c (the render serves the plan and the reduction) and CI.8a (the ECharts foundation, no chart ported yet) are built (§3.1, §3.3, §3.4, §3.6 and §3.7, "As built"); the first port wave CI.8b is next. Revised the same day: renderer order is ECharts (core), Plotly (second),
 D3 (third), as the user decided.** It extends Phase 4 step 7 (the Tier-1
 chart catalogue, complete) and is referenced from `plans/web-transition-glass-box-studio.md` as Phase 4.9.
 It is step 8 of `plans/phase-4-design-reference.md` §7; the design-language skill moved to step 9.
@@ -343,6 +343,18 @@ non_negative>:v<REDUCER_VERSION>` (a bar and a pie over the same columns share i
 owned. Proved by `apps/api/tests/test_stages_reduce.py` (28 tests; a Hypothesis parity property over 5 chart shapes with random
 row groups and batch sizes, exact against `apply_reduction` of the stored frame; end to end, the unchanged bar builder draws the
 same figure from the stored reduction as from the whole stored frame). Not built here: the render serving it (4c).
+
+**As built (CI.4c, 2026-12-02).** `apps/api/uadas_api/web/charts.py`: `charts_render` computes `render_plan` per call (never
+stored) and returns it as `plan {renderer, strategy, reason}`. A `reduce` plan asks `request_reduction` (so a viewer's render
+starts the job, billed to the dataset's organization); `ready` draws the stored frame with the unchanged builder (`rows_used ==
+rows_total`, `sampled: false`), while `pending` and `unavailable` draw today's first-rows sample, labelled by `reduction` and the
+closed `reduction_reason`, with `reduction_job_id` for the client to follow. A stored frame that cannot be read back answers
+`unavailable`/`failed` and still draws the sample; the request itself never reads more than `render_max_rows` rows. One new
+`ApiConfig` key, `reduce_max_groups` (100,000; `stages/reduce.MAX_GROUPS` is its default and the job reads the configured value).
+`renderer` is the plan's preference; the payload stays the Plotly `figure` until CI.8 serves options. `openapi.json` and
+`apps/web/src/api/schema.d.ts` regenerated (additive fields only). Proved by `apps/api/tests/test_web_resources.py`: pending, then
+ready with the figure identical to the as-is render of the whole dataset, then the unreadable-object fallback, over quota, and a
+row-level scatter that starts no job.
 
 ### 3.7 Renderers and adapters
 

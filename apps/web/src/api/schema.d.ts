@@ -831,6 +831,12 @@ export interface components {
              */
             type: "assumptions";
         };
+        /**
+         * CacheState
+         * @description Where the reduction of one chart stands, for the render.
+         * @enum {string}
+         */
+        CacheState: "ready" | "pending" | "unavailable";
         /** CatalogOut */
         CatalogOut: {
             /** Operations */
@@ -898,12 +904,25 @@ export interface components {
             /** Title */
             title?: string | null;
         };
-        /** ChartRenderOut */
+        /**
+         * ChartRenderOut
+         * @description A rendered chart. ``sampled`` is true whenever the figure is drawn from fewer rows than the dataset has.
+         *
+         *     When ``plan.strategy`` is ``reduce``, ``reduction`` says where the exact reduction is: ``ready`` (the figure
+         *     is drawn from it, so it covers every row: ``rows_used == rows_total``), ``pending`` (its job,
+         *     ``reduction_job_id``, is running and the figure is the first-rows sample meanwhile) or ``unavailable`` (the
+         *     sample stays, for the closed ``reduction_reason``). All three are ``null`` for any other strategy.
+         */
         ChartRenderOut: {
             /** Figure */
             figure: {
                 [key: string]: unknown;
             };
+            plan: components["schemas"]["RenderPlanOut"];
+            reduction?: components["schemas"]["CacheState"] | null;
+            /** Reduction Job Id */
+            reduction_job_id?: string | null;
+            reduction_reason?: components["schemas"]["UnavailableReason"] | null;
             /** Rows Total */
             rows_total: number;
             /** Rows Used */
@@ -1423,6 +1442,12 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /**
+         * PlanReason
+         * @description Why the plan was chosen. A closed set, so a reason never carries tenant text.
+         * @enum {string}
+         */
+        PlanReason: "within_limit" | "exact_reduction" | "count_mode" | "row_level";
         /** PreviewOut */
         PreviewOut: {
             /** Columns */
@@ -1530,6 +1555,26 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * RenderPlanOut
+         * @description The plan the render followed (``uadas_core.visualization.render_plan``): computed per call, never stored.
+         *
+         *     ``renderer`` is the chart's preferred renderer; until a chart's ECharts option is served (CI.8), ``figure`` is
+         *     always the Plotly figure and every built-in chart's plan names ``plotly``.
+         */
+        RenderPlanOut: {
+            reason: components["schemas"]["PlanReason"];
+            renderer: components["schemas"]["Renderer"];
+            strategy: components["schemas"]["Strategy"];
+        };
+        /**
+         * Renderer
+         * @description A renderer that can draw a chart. Closed: the client never picks one from user input.
+         *
+         *     ``d3`` is reserved for the first chart neither library draws (CI.10) and is not a member yet.
+         * @enum {string}
+         */
+        Renderer: "echarts" | "plotly";
         /** ReportAcceptedOut */
         ReportAcceptedOut: {
             /**
@@ -1655,6 +1700,12 @@ export interface components {
             /** Title */
             title: string;
         };
+        /**
+         * Strategy
+         * @description What the render does with the data.
+         * @enum {string}
+         */
+        Strategy: "as_is" | "reduce" | "sample";
         /** SummaryOut */
         SummaryOut: {
             /** Column Count */
@@ -1724,6 +1775,12 @@ export interface components {
              */
             row_span: number;
         };
+        /**
+         * UnavailableReason
+         * @description Why a chart keeps the sample. Closed, so a render can state it without tenant text.
+         * @enum {string}
+         */
+        UnavailableReason: "over_quota" | "forbidden" | "failed" | "not_reducible" | "negative_values" | "too_many_groups";
         /** UploadAcceptedOut */
         UploadAcceptedOut: {
             /**
