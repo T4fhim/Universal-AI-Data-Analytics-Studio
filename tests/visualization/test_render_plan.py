@@ -231,9 +231,11 @@ def test_the_plan_follows_the_size_of_the_data(
 ) -> None:
     plan = render_plan(chart_type, fit_for(chart_type), spec, rows, max_rows=5_000)
     assert (plan.strategy, plan.reason) == (strategy, reason)
-    assert (
-        plan.renderer is Renderer.PLOTLY
-    )  # every built-in is Plotly until a CI.8 wave
+    fit = fit_for(chart_type)
+    assert fit is not None and plan.renderer is fit.renderers[0]
+    # A CI.8 wave puts ECharts first for the charts it ported (the line, CI.8b); the rest stay Plotly.
+    expected = Renderer.ECHARTS if chart_type == "line" else Renderer.PLOTLY
+    assert plan.renderer is expected
 
 
 def test_a_chart_without_a_fit_is_drawn_by_plotly() -> None:

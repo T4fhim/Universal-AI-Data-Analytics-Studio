@@ -46,7 +46,11 @@ from uadas_core.visualization.chart_fit import (
     Slot,
     Variant,
 )
-from uadas_core.visualization.continuous_charts import LineChart, ScatterChart
+from uadas_core.visualization.continuous_charts import (
+    LineChart,
+    LineOptionBuilder,
+    ScatterChart,
+)
 from uadas_core.visualization.distribution_charts import BoxPlotChart, HistogramChart
 
 _logger = get_logger(__name__)
@@ -244,10 +248,11 @@ _LEVELS_OR_TIME = (*_LEVELS, SemanticRole.TIME)
 _LABEL_ROLES = (SemanticRole.DIMENSION, SemanticRole.IDENTIFIER, SemanticRole.TEXT)
 _MEASURE = (SemanticRole.MEASURE,)
 _ORDERED_AXIS = (SemanticRole.TIME, SemanticRole.ORDINAL, SemanticRole.MEASURE)
-# Every built-in is drawn by Plotly today. A CI.8 port wave adds Renderer.ECHARTS to a chart's list, in
-# front, only when that chart's golden passes: declaring a renderer that cannot draw it yet would make the
-# render plan pick one that does not exist.
+# A CI.8 port wave adds Renderer.ECHARTS to a chart's list, in front, with its option builder: declaring a
+# renderer that cannot draw it would make the render plan pick one that does not exist. Plotly stays second, the
+# fallback for a variant the builder refuses and for an option the render cannot serve.
 _PLOTLY = (Renderer.PLOTLY,)
+_ECHARTS_FIRST = (Renderer.ECHARTS, Renderer.PLOTLY)
 _SERIES = Bounds(2, 8, 2, 5)
 _GROUPS = Bounds(2, 12, 2, 8)
 _A_SHARE = frozenset({Need.NON_NEGATIVE, Need.ADDITIVE})
@@ -388,7 +393,7 @@ def _register_builtins() -> None:
                         unique=True,
                     ),
                 ),
-                _PLOTLY,
+                _ECHARTS_FIRST,
                 min_rows=3,
                 encoding=Encoding.POSITION,
                 variants=(
@@ -410,6 +415,7 @@ def _register_builtins() -> None:
                     ),
                 ),
             ),
+            option_builder=LineOptionBuilder,
         ),
     )
     register_chart(

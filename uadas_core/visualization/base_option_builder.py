@@ -133,6 +133,39 @@ class BaseOptionBuilder(ABC):
         raise NotImplementedError
 
 
+def axis_values(values: pd.Series | pd.Index) -> tuple[list[Any], str]:
+    """The values of one axis as plain JSON, and the ECharts axis ``type`` that reads them (CI.8b).
+
+    A number stays a number (an integer dtype as ``int``, anything else as ``float``) on a ``value`` axis; a
+    datetime becomes its ISO-8601 text on a ``time`` axis (what Plotly's ``to_json`` sends too); anything else,
+    booleans included, becomes text on a ``category`` axis. A missing value, and a number that is not finite, is
+    ``None``: ECharts leaves a gap there, as Plotly does, and :func:`validate_option` refuses NaN outright.
+    """
+    series = pd.Series(values)
+    if pd.api.types.is_bool_dtype(series):
+        return [None if pd.isna(v) else str(v) for v in series], "category"
+    if pd.api.types.is_numeric_dtype(series):
+        return number_values(series), "value"
+    if pd.api.types.is_datetime64_any_dtype(series):
+        return [None if pd.isna(v) else v.isoformat() for v in series], "time"
+    return [None if pd.isna(v) else str(v) for v in series], "category"
+
+
+def number_values(values: pd.Series) -> list[int | float | None]:
+    """A numeric column as plain JSON numbers: ``int`` for an integer dtype, finite ``float`` or ``None`` otherwise."""
+    integral = pd.api.types.is_integer_dtype(values)
+    out: list[int | float | None] = []
+    for v in values:
+        if pd.isna(v):
+            out.append(None)
+        elif integral:
+            out.append(int(v))
+        else:
+            number = float(v)
+            out.append(number if math.isfinite(number) else None)
+    return out
+
+
 def validate_option(option: object) -> None:
     """Raise :class:`OptionError` unless ``option`` is plain, safe JSON an ECharts client can revive.
 

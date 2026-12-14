@@ -14,6 +14,9 @@ to work the same way.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import Any
+
 import pandas as pd
 import plotly.graph_objects as go
 from plotly_resampler import FigureResampler
@@ -23,6 +26,11 @@ from uadas_core.visualization.base_chart import (
     BaseChart,
     category_groups,
     validate_columns,
+)
+from uadas_core.visualization.base_option_builder import (
+    BaseOptionBuilder,
+    axis_values,
+    number_values,
 )
 
 # Row count above which resampling is applied. Below this, a chart
@@ -78,6 +86,51 @@ def _end_dot_sizes(values: pd.Series) -> list[int]:
     return sizes
 
 
+@dataclass(frozen=True)
+class _LineShape:
+    """What both line builders draw from (CI.8b): one shaping step, so Plotly and ECharts cannot disagree."""
+
+    x: pd.Series | pd.Index
+    x_title: str
+    default_title: str
+
+
+def _shape_line(
+    dataframe: pd.DataFrame,
+    y_column: str,
+    x_column: str | None,
+    variant: str | None,
+    y2_column: str | None,
+) -> _LineShape:
+    """Validate a line spec and pick its x values and titles; see :meth:`LineChart.build` for the rules."""
+    columns_to_check = (
+        [y_column]
+        + ([x_column] if x_column else [])
+        + ([y2_column] if y2_column else [])
+    )
+    validate_columns(dataframe, *columns_to_check)
+    _require_numeric(dataframe, y_column)
+    if variant is not None and variant not in _LINE_VARIANTS:
+        raise ServiceError(f"variant {variant!r} is not one of {list(_LINE_VARIANTS)}.")
+    if y2_column:
+        _require_numeric(dataframe, y2_column)
+        if y2_column == y_column:
+            raise ServiceError(
+                f"y2_column must differ from y_column; both are '{y_column}'."
+            )
+        if variant is not None:
+            raise ServiceError(
+                f"variant {variant!r} cannot be combined with y2_column."
+            )
+    over = x_column or "index"
+    lines = f"{y_column} and {y2_column}" if y2_column else y_column
+    return _LineShape(
+        x=dataframe[x_column] if x_column else dataframe.index,
+        x_title=x_column or "Index",
+        default_title=f"{lines} over {over}",
+    )
+
+
 class LineChart(BaseChart):
     """A line chart of one numeric column against another (or against the row index)."""
 
@@ -118,29 +171,9 @@ class LineChart(BaseChart):
                 or ``variant`` is combined with ``y2_column`` (an area under two
                 lines on two scales would read as one stacked quantity).
         """
-        columns_to_check = (
-            [y_column]
-            + ([x_column] if x_column else [])
-            + ([y2_column] if y2_column else [])
-        )
-        validate_columns(dataframe, *columns_to_check)
-        _require_numeric(dataframe, y_column)
-        if variant is not None and variant not in _LINE_VARIANTS:
-            raise ServiceError(
-                f"variant {variant!r} is not one of {list(_LINE_VARIANTS)}."
-            )
-        if y2_column:
-            _require_numeric(dataframe, y2_column)
-            if y2_column == y_column:
-                raise ServiceError(
-                    f"y2_column must differ from y_column; both are '{y_column}'."
-                )
-            if variant is not None:
-                raise ServiceError(
-                    f"variant {variant!r} cannot be combined with y2_column."
-                )
-
-        x_values = dataframe[x_column] if x_column else dataframe.index
+        shape = _shape_line(dataframe, y_column, x_column, variant, y2_column)
+        x_values = shape.x
+        default_title = shape.default_title
         fig = go.Figure()
         trace = go.Scatter(x=x_values, y=dataframe[y_column], mode="lines")
         if variant == "area":
@@ -157,7 +190,6 @@ class LineChart(BaseChart):
             # Named lines, so a legend can tell them apart (a lone line needs no name).
             trace.update(name=y_column)
         fig.add_trace(trace)
-        default_title = f"{y_column} over {x_column or 'index'}"
         if y2_column:
             fig.add_trace(
                 go.Scatter(
@@ -168,10 +200,9 @@ class LineChart(BaseChart):
                     yaxis="y2",
                 )
             )
-            default_title = f"{y_column} and {y2_column} over {x_column or 'index'}"
         fig.update_layout(
             title=title or default_title,
-            xaxis_title=x_column or "Index",
+            xaxis_title=shape.x_title,
             yaxis_title=y_column,
         )
         if y2_column:
@@ -186,6 +217,58 @@ class LineChart(BaseChart):
                 }
             )
         return _maybe_resample(fig, len(dataframe))
+
+
+class LineOptionBuilder(BaseOptionBuilder):
+    """The ECharts option of :class:`LineChart` (CI.8b), drawn from the same :func:`_shape_line`.
+
+    The plain line only, for now: the ``area`` variant and the dual-axis line (``y2_column``) are refused with a
+    :class:`~uadas_core.core.exceptions.ServiceError` until their own goldens pass, and the render then draws
+    their Plotly figure and says so in its plan. Every row is a point; unlike :meth:`LineChart.build` there is no
+    resampling, because a synchronous render never builds over more than ``render_max_rows`` rows (5,000, the
+    resampler's own threshold).
+    """
+
+    @classmethod
+    def build_option(
+        cls,
+        dataframe: pd.DataFrame,
+        y_column: str,
+        x_column: str | None = None,
+        title: str | None = None,
+        variant: str | None = None,
+        y2_column: str | None = None,
+    ) -> dict[str, Any]:
+        shape = _shape_line(dataframe, y_column, x_column, variant, y2_column)
+        if variant is not None or y2_column:
+            raise ServiceError(
+                "This line variant has no ECharts option yet; it is drawn by Plotly."
+            )
+        xs, x_type = axis_values(shape.x)
+        ys = number_values(dataframe[y_column])
+        return {
+            "title": {"text": title or shape.default_title},
+            "tooltip": {"trigger": "axis"},
+            "xAxis": {
+                "type": x_type,
+                "name": shape.x_title,
+                "nameLocation": "middle",
+                "nameGap": 30,
+            },
+            "yAxis": {
+                "type": "value",
+                "name": y_column,
+                "nameLocation": "middle",
+                "nameGap": 45,
+            },
+            "series": [
+                {
+                    "type": "line",
+                    "showSymbol": False,
+                    "data": [[x, y] for x, y in zip(xs, ys, strict=True)],
+                }
+            ],
+        }
 
 
 # The corner of a scatter where a point is best, for its Pareto frontier: upper_left is a low x with

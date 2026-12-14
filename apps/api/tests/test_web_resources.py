@@ -9,6 +9,7 @@ writes, admin manages); a non-member and a foreign id are both ``404``.
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import pandas as pd  # type: ignore[import-untyped]
@@ -24,6 +25,8 @@ from uadas_api.quotas.errors import QuotaExceededError
 from uadas_api.storage.models import OrphanedObject
 from uadas_api.storage.store import get_store
 from uadas_api.workspaces.models import ChartSpec, Dashboard, DatasetRecord, Project
+from uadas_core.core.exceptions import ServiceError
+from uadas_core.visualization.continuous_charts import LineOptionBuilder
 
 pytestmark = pytest.mark.django_db
 
@@ -338,6 +341,67 @@ def test_chart_render_builds_the_figure_from_a_bounded_sample(
     unbound = world.api("editor").post(url, _chart(world, dataset_id=None)).json()["id"]
     refused = world.api("viewer").post(f"{url}/{unbound}/render")
     assert refused.status_code == 409 and error_code(refused) == "conflict"
+
+
+def _line(world: World) -> str:
+    url = f"{world.base()}/charts"
+    body = _chart(
+        world, chart_type="line", spec={"x_column": "id", "y_column": "value"}
+    )
+    return str(world.api("editor").post(url, body).json()["id"])
+
+
+def test_a_ported_chart_serves_its_echarts_option_with_the_figure_as_fallback(
+    world: World,
+) -> None:
+    url = f"{world.base()}/charts/{_line(world)}/render"
+    body = world.api("viewer").post(url).json()
+    assert body["plan"]["renderer"] == "echarts"
+    option = body["option"]
+    assert option["series"][0]["type"] == "line"
+    assert len(option["series"][0]["data"]) == body["rows_used"] == 10
+    # The chart's own title wins, in either renderer.
+    assert option["title"]["text"] == "Value by id"
+    assert body["figure"]["layout"]["title"]["text"] == "Value by id"
+
+    # A chart still on Plotly says so and serves no option.
+    scatter = world.api("editor").post(f"{world.base()}/charts", _chart(world))
+    plotly = world.api("viewer").post(
+        f"{world.base()}/charts/{scatter.json()['id']}/render"
+    )
+    assert plotly.json()["option"] is None
+    assert plotly.json()["plan"]["renderer"] == "plotly"
+
+
+def _raises(*_: Any, **__: Any) -> dict[str, Any]:
+    raise ServiceError("refused 'value'")
+
+
+_FAULTS = {
+    "builder_raises": _raises,
+    "not_finite": lambda *_, **__: {
+        "series": [{"type": "line", "data": [float("nan")]}]
+    },
+    "markup": lambda *_, **__: {"tooltip": {"formatter": "<img src=x>"}},
+    # Each string is within the per-string bound; together they pass the 2 MiB a payload may carry.
+    "too_large": lambda *_, **__: {"series": [{"name": "n" * 1_999}] * 1_200},
+}
+
+
+@pytest.mark.parametrize("fault", list(_FAULTS))
+def test_an_option_that_cannot_be_served_falls_back_to_the_plotly_figure(
+    world: World, monkeypatch: pytest.MonkeyPatch, caplog: Any, fault: str
+) -> None:
+    monkeypatch.setattr(LineOptionBuilder, "build_option", classmethod(_FAULTS[fault]))
+    caplog.set_level(logging.INFO)
+    rendered = world.api("viewer").post(f"{world.base()}/charts/{_line(world)}/render")
+    assert rendered.status_code == 200
+    body = rendered.json()
+    assert body["option"] is None and body["plan"]["renderer"] == "plotly"
+    assert body["figure"]["data"]
+    # The log names the failure's class, never the data or the builder's message.
+    assert "<img" not in caplog.text and "'value'" not in caplog.text
+    assert "the ECharts option was not served" in caplog.text
 
 
 def test_chart_render_is_throttled_per_user_and_organization(

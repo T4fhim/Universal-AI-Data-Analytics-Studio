@@ -403,6 +403,19 @@ union `echarts | plotly`, matched exhaustively, and the fallback ladder), and a 
   series; the lazy load; both halves of the fallback ladder; the formatters and the reviver, for the right reason; a 300,000-point table)
   in the pinned container, with the 34 existing goldens untouched. Python: 45 option-contract tests, the registry rule, the theme parity.
 
+**As built (CI.8b part 1, 2026-12-14): the serving path and the plain line.** `charts_render` builds the option next to the
+figure when the plan prefers ECharts (`_option` in `apps/api/uadas_api/web/charts.py`): `ChartRenderOut.option`, present exactly
+when `plan.renderer` is `echarts`. `plan.renderer` is now the renderer the response is *for*: a builder that refuses the spec, an
+option `validate_option` refuses, or one over `render_max_figure_bytes` is answered `plotly` with the figure (the class of the
+failure is logged, never its message). The figure is always served, so the client's fallback ladder has it. Core: the line's
+shaping step `_shape_line` (validation, x, titles) is shared by `LineChart.build` and the new `LineOptionBuilder`; `axis_values` /
+`number_values` (`base_option_builder.py`) turn columns into plain JSON (a missing or non-finite number is `null`, a datetime ISO
+text on a `time` axis). The line's fit is `(echarts, plotly)`; its `area` and dual-axis variants are refused by the builder and
+so drawn by Plotly until their goldens pass. Siblings, not a `build_option` on every `BaseChart` (the bullet above predates
+CI.8a's choice). Proved by `tests/visualization/test_line_option.py` (the option draws exactly the figure's points) and
+`apps/api/tests/test_web_resources.py` (served; four faults fall back with nothing of the data in the log). **Still owed by 8b:**
+the ECharts golden of the line (Linux container), the gallery emitting options, then dual-axis, area and candlestick.
+
 ### 3.8 The validated spec: three gates
 
 1. **Schema** (Ninja/Pydantic): shape, enums, size caps. Exists.

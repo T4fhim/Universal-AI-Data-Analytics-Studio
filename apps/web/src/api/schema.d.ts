@@ -912,12 +912,19 @@ export interface components {
          *     is drawn from it, so it covers every row: ``rows_used == rows_total``), ``pending`` (its job,
          *     ``reduction_job_id``, is running and the figure is the first-rows sample meanwhile) or ``unavailable`` (the
          *     sample stays, for the closed ``reduction_reason``). All three are ``null`` for any other strategy.
+         *
+         *     ``option`` is the ECharts option of the same data (CI.8b), present exactly when ``plan.renderer`` is
+         *     ``echarts``; ``figure`` is always present, the Plotly drawing and the client's fallback when ECharts fails.
          */
         ChartRenderOut: {
             /** Figure */
             figure: {
                 [key: string]: unknown;
             };
+            /** Option */
+            option?: {
+                [key: string]: unknown;
+            } | null;
             plan: components["schemas"]["RenderPlanOut"];
             reduction?: components["schemas"]["CacheState"] | null;
             /** Reduction Job Id */
@@ -1559,8 +1566,9 @@ export interface components {
          * RenderPlanOut
          * @description The plan the render followed (``uadas_core.visualization.render_plan``): computed per call, never stored.
          *
-         *     ``renderer`` is the chart's preferred renderer; until a chart's ECharts option is served (CI.8), ``figure`` is
-         *     always the Plotly figure and every built-in chart's plan names ``plotly``.
+         *     ``renderer`` is the renderer the response is for, not only the chart's preference: ``echarts`` exactly when
+         *     ``option`` is served (CI.8b). A chart whose fit prefers ECharts is answered ``plotly`` when its builder refuses
+         *     the spec (a variant not ported yet), or the option fails :func:`validate_option` or is too large.
          */
         RenderPlanOut: {
             reason: components["schemas"]["PlanReason"];

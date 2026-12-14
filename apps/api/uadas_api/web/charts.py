@@ -52,8 +52,13 @@ from uadas_api.web.pagination import Page, PageParams
 from uadas_api.web.scope import in_project, member, project_of, scoped, user_of
 from uadas_api.workspaces.models import ChartSpec, DatasetRecord, Project
 from uadas_core.core.exceptions import ServiceError
+from uadas_core.visualization.base_option_builder import validate_option
 from uadas_core.visualization.chart_fit import Renderer
-from uadas_core.visualization.chart_registry import get_chart, list_charts
+from uadas_core.visualization.chart_registry import (
+    ChartRegistration,
+    get_chart,
+    list_charts,
+)
 from uadas_core.visualization.render_plan import (
     PlanReason,
     RenderPlan,
@@ -98,8 +103,9 @@ class ChartOut(Schema):
 class RenderPlanOut(Schema):
     """The plan the render followed (``uadas_core.visualization.render_plan``): computed per call, never stored.
 
-    ``renderer`` is the chart's preferred renderer; until a chart's ECharts option is served (CI.8), ``figure`` is
-    always the Plotly figure and every built-in chart's plan names ``plotly``.
+    ``renderer`` is the renderer the response is for, not only the chart's preference: ``echarts`` exactly when
+    ``option`` is served (CI.8b). A chart whose fit prefers ECharts is answered ``plotly`` when its builder refuses
+    the spec (a variant not ported yet), or the option fails :func:`validate_option` or is too large.
     """
 
     renderer: Renderer
@@ -114,9 +120,13 @@ class ChartRenderOut(Schema):
     is drawn from it, so it covers every row: ``rows_used == rows_total``), ``pending`` (its job,
     ``reduction_job_id``, is running and the figure is the first-rows sample meanwhile) or ``unavailable`` (the
     sample stays, for the closed ``reduction_reason``). All three are ``null`` for any other strategy.
+
+    ``option`` is the ECharts option of the same data (CI.8b), present exactly when ``plan.renderer`` is
+    ``echarts``; ``figure`` is always present, the Plotly drawing and the client's fallback when ECharts fails.
     """
 
     figure: dict[str, Any]
+    option: dict[str, Any] | None = None
     rows_used: int
     rows_total: int
     sampled: bool
@@ -349,18 +359,58 @@ def charts_render(
         raise ApiError(422, "The chart could not be built from this dataset.") from None
     if len(encoded) > cfg.render_max_figure_bytes:
         raise ApiError(422, "The chart is too large to render.")
+    option = None
+    if plan.renderer is Renderer.ECHARTS:
+        option = _option(
+            registration, frame, spec, chart.title, cfg.render_max_figure_bytes
+        )
+    renderer = Renderer.ECHARTS if option is not None else Renderer.PLOTLY
     return ChartRenderOut(
         figure=json.loads(encoded),
+        option=option,
         rows_used=rows_used,
         rows_total=record.row_count,
         sampled=rows_used < record.row_count,
         plan=RenderPlanOut(
-            renderer=plan.renderer, strategy=plan.strategy, reason=plan.reason
+            renderer=renderer, strategy=plan.strategy, reason=plan.reason
         ),
         reduction=cached.state if cached else None,
         reduction_reason=cached.reason if cached else None,
         reduction_job_id=cached.job.pk if cached and cached.job else None,
     )
+
+
+def _option(
+    registration: ChartRegistration,
+    frame: pd.DataFrame,
+    spec: dict[str, Any],
+    title: str,
+    max_bytes: int,
+) -> dict[str, Any] | None:
+    """The chart's ECharts option over ``frame``, or ``None`` when the render must fall back to the figure.
+
+    ``None`` when the builder refuses the spec (a variant not ported yet), the option is not plain, safe JSON
+    (:func:`validate_option`: the option is a trust boundary, tenant data goes to the browser) or it is larger
+    than the figure may be. Never an error: the Plotly figure of the same data is already built, so the user
+    still gets the chart, and the plan says which renderer it is for. Only the exception's class is logged: a
+    builder's message can name a column.
+    """
+    builder = registration.option_builder
+    if builder is None:
+        return None
+    try:
+        option = builder.build_option(frame, **spec)
+        if title:
+            option["title"] = {**option.get("title", {}), "text": title}
+        validate_option(option)
+        encoded = json.dumps(option, allow_nan=False)
+    except (ServiceError, ValueError, KeyError, TypeError) as error:
+        _logger.info("the ECharts option was not served (%s)", type(error).__name__)
+        return None
+    if len(encoded) > max_bytes:
+        _logger.info("the ECharts option was not served (too large)")
+        return None
+    return option
 
 
 def _reduced(
