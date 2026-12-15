@@ -1,6 +1,6 @@
 # Phase 4 — Chart intelligence: automatic, per-dataset visualization selection
 
-**Status: DRAFT, all four §6 decisions answered (2026-10-28); CI.0 done (`plans/phase-4-ci0-findings.md`, §6 has the measurements); CI.1 (fingerprint), CI.2 (`ChartFit`), CI.3 (recommender v2), CI.4a (the render plan and the reduction it may use), CI.4b (the pyarrow executor, the `reduce_chart` job and its cache), CI.4c (the render serves the plan and the reduction) CI.8a (the ECharts foundation), CI.8b (line, area, dual axis and candlestick on ECharts) and CI.5a (gate 3, the column selection, the stored fingerprint read back) are built (§3.1, §3.3, §3.4, §3.6, §3.7 and §3.8, "As built"); CI.5b (the stored set and its job) is next. Revised the same day: renderer order is ECharts (core), Plotly (second),
+**Status: DRAFT, all four §6 decisions answered (2026-10-28); CI.0 done (`plans/phase-4-ci0-findings.md`, §6 has the measurements); CI.1 (fingerprint), CI.2 (`ChartFit`), CI.3 (recommender v2), CI.4a (the render plan and the reduction it may use), CI.4b (the pyarrow executor, the `reduce_chart` job and its cache), CI.4c (the render serves the plan and the reduction) CI.8a (the ECharts foundation), CI.8b (line, area, dual axis and candlestick on ECharts) and CI.5a (gate 3, the column selection, the stored fingerprint read back) and CI.5b (the stored set, its job, the ingest and stage triggers) are built (§3.1, §3.3, §3.4, §3.6, §3.7 and §3.8, "As built"); CI.5c (routes, SSE, accept) is next. Revised the same day: renderer order is ECharts (core), Plotly (second),
 D3 (third), as the user decided.** It extends Phase 4 step 7 (the Tier-1
 chart catalogue, complete) and is referenced from `plans/web-transition-glass-box-studio.md` as Phase 4.9.
 It is step 8 of `plans/phase-4-design-reference.md` §7; the design-language skill moved to step 9.
@@ -460,6 +460,20 @@ exactly the builder's parameters (backward compatible; no change to the existing
 - `DataFingerprint.from_dict` reads a stored fingerprint back (equal, same hash, same ranking), refusing another
   `FINGERPRINT_VERSION` and any missing, unknown or out-of-enum field with a `ValueError` that quotes nothing; the caller
   fingerprints again; it also checks every type and closed value (a stored row is data). One column in two slots is `repeated_column`, an empty value is an absent parameter, and a selected column also survives the cap of a hierarchy slot. Proved by `tests/visualization/test_spec_fit.py` (56).
+
+**As built (CI.5b, 2026-12-15): the stored set and its job.** `RecommendationSet` (workspaces migration `0005`, pinned): one
+row per dataset and `(fingerprint_version, recommender_version)`, holding the fingerprint (for CI.5c's synchronous re-rank of
+a selection), the fingerprint hash, up to 12 suggestions as plain JSON and the job id; it **cascades** with its dataset (a
+cache naming columns that no longer exist), unlike charts. Job kind `recommend_charts` (jobs migration `0005`, pinned;
+capability `read`, billed to the organization like a reduction), handler `uadas_api/stages/recommend.py`: one streamed
+fingerprint pass (30 s budget, partial rather than failed), the unchanged recommender, gate 3 as a backstop, and the row
+written in the job's fenced commit (a superseded worker writes nothing). The trigger (§9.5): `request_recommendations` runs
+inside ingest's commit and the cleaning stage's commit, in a savepoint, keyed `rc:<dataset>:f<v>:r<v>` (a version bump queues a
+new job), one retry as `:x1`; quota, membership, a deleted user or a key clash queue nothing and never fail the dataset. The
+follow-up job id is in the ingest and stage job results (`recommend_job_id`); the web routes expose it in 5c. No goal key:
+the free-text goal is CI.7's. Proved by `apps/api/tests/test_stages_recommend.py` plus assertions in `test_ingest.py` and
+`test_web_stages.py`; OpenAPI unchanged. Ingest imports the hook inside its commit, not at module load: the recommender reaches
+`readers.type_inference` through the fingerprint, and `test_sandbox_boundary.py` holds the ingest module to loading no reader module.
 
 ### 3.9 The AI layer (bounded, optional, off by default until it earns its place)
 

@@ -31,6 +31,7 @@ EXPECTED_MIGRATIONS: dict[str, list[str]] = {
         "0002_datasetrecord_sha256_and_more",
         "0003_chart_type_candlestick",
         "0004_chart_type_kpi",
+        "0005_recommendationset",  # chart intelligence CI.5b
     ],
     "pipeline": ["0001_initial"],
     "exports": ["0001_initial"],
@@ -39,6 +40,7 @@ EXPECTED_MIGRATIONS: dict[str, list[str]] = {
         "0002_job_not_before",
         "0003_job_kinds_run_operation_build_report",
         "0004_job_kind_reduce_chart",  # chart intelligence CI.4b
+        "0005_job_kind_recommend_charts",  # chart intelligence CI.5b
     ],
 }
 MODEL_APPS = tuple(EXPECTED_MIGRATIONS)

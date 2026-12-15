@@ -1,5 +1,5 @@
 # File: apps/api/uadas_api/workspaces/models.py
-"""Workspace rows: ``Project``, ``DatasetRecord``, ``ChartSpec``, ``Dashboard``.
+"""Workspace rows: ``Project``, ``DatasetRecord``, ``ChartSpec``, ``Dashboard``, ``RecommendationSet``.
 
 Why: these are the database form of the core's session value types
 (``uadas_core.models.workspace``: ``Dataset``, ``Visualization``, ``Dashboard``) and of
@@ -14,7 +14,8 @@ is a plain string. Deleting a dataset never deletes or nulls its children, and a
 orphaned ``parent_dataset_id`` (parent closed or never saved) is normal state that
 lineage readers must tolerate. ``ChartSpec.dataset`` is ``SET_NULL`` for the same reason
 (a visualization may outlive its dataset). Project containment cascades for rows that
-own no stored object (``ChartSpec``, ``Dashboard``, the pipeline rows); the rows that *do*
+own no stored object (``ChartSpec``, ``Dashboard``, the pipeline rows); ``RecommendationSet`` is a cache and
+also cascades with its *dataset* (see the class); the rows that *do*
 own one (``DatasetRecord``, ``Report``) hold their project with ``PROTECT``.
 
 What that ``PROTECT`` does and does not do: it stops ``Project.delete()`` while such rows
@@ -159,6 +160,53 @@ class ChartSpec(TenantOwnedModel):
 
     def __str__(self) -> str:
         return self.title or self.chart_type
+
+
+class RecommendationSet(TenantOwnedModel):
+    """The charts suggested for one dataset, and the fingerprint they were ranked from (chart intelligence CI.5).
+
+    Written by the ``recommend_charts`` job (``uadas_api.stages.recommend``) inside the transaction that marks the
+    job succeeded, so a superseded worker's write rolls back with its lost fence. One row per dataset and pair of
+    versions: a dataset is immutable (cleaning makes a new one), so a set goes stale only when the fingerprint's or
+    the recommender's rules change, and a new version gets a new row rather than overwriting the old one's meaning.
+
+    It is a cache, not user work: it **cascades** with its dataset (a suggestion for a deleted dataset names
+    columns that no longer exist), which the non-cascade rule for datasets and charts does not cover. It holds
+    column names (tenant text) and statistics, never a cell value. ``fingerprint`` is kept so a column selection
+    is ranked again synchronously without reading the data; ``suggestions`` are the stored ranking, each one a
+    ``ChartSuggestion`` as plain JSON that passed gate 3 when it was written. ``job_id`` is the job that wrote it,
+    a plain UUID (the jobs app already depends on this one).
+    """
+
+    project = models.ForeignKey(
+        Project, on_delete=models.CASCADE, related_name="recommendation_sets"
+    )
+    dataset = models.ForeignKey(
+        DatasetRecord, on_delete=models.CASCADE, related_name="recommendation_sets"
+    )
+    fingerprint_version = models.PositiveSmallIntegerField()
+    recommender_version = models.PositiveSmallIntegerField()
+    fingerprint_hash = models.CharField(max_length=64)
+    fingerprint: models.JSONField[Any] = models.JSONField()
+    suggestions: models.JSONField[Any] = models.JSONField(default=list)
+    job_id = models.UUIDField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta(TenantOwnedModel.Meta):
+        constraints = [
+            models.UniqueConstraint(
+                fields=[
+                    "organization",
+                    "dataset",
+                    "fingerprint_version",
+                    "recommender_version",
+                ],
+                name="uq_recset_org_dataset_versions",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"recommendations v{self.fingerprint_version}.{self.recommender_version}"
 
 
 class Dashboard(TenantOwnedModel):

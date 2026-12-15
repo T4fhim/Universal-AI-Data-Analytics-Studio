@@ -342,6 +342,12 @@ def test_a_csv_becomes_a_dataset_a_frame_and_a_succeeded_job(
         "column_count": 2,
         "source_format": "csv",
         "size_bytes": len(stored),
+        # Chart intelligence CI.5b: the dataset's suggestions were queued in the same transaction.
+        "recommend_job_id": str(
+            Job.objects.get(
+                kind="recommend_charts", params__dataset_id=str(record.pk)
+            ).pk
+        ),
     }
     assert "widget" not in json.dumps(job.result) and "qty" not in json.dumps(
         job.result

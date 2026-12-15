@@ -276,12 +276,22 @@ def ingest_dataset(ctx: JobContext) -> Completion:
 
     attempt = ctx.job.attempts
     project = ctx.project
+    job_result: dict[str, Any] = {
+        "dataset_id": dataset_id,
+        "storage_key": frame_key,
+        "sha256": result.sha256,
+        "row_count": result.row_count,
+        "column_count": result.column_count,
+        "source_format": result.source_format,
+        "size_bytes": result.size,
+        "recommend_job_id": None,
+    }
 
     def commit() -> (
         None
     ):  # (6) runs inside the transaction that marks the job succeeded
         try:
-            DatasetRecord.objects.create(
+            record = DatasetRecord.objects.create(
                 id=dataset_id,
                 organization_id=org,
                 project=project,
@@ -312,17 +322,23 @@ def ingest_dataset(ctx: JobContext) -> Completion:
                 for n in range(1, attempt)
             ]
             lifecycle.queue_deletions(org, earlier, reason="ingest_retry")
+        # Chart intelligence CI.5b: the dataset's suggestions are queued with it, in this transaction (a
+        # refusal queues nothing and never fails the ingest). The id goes into the result, written after this
+        # returns, so a client following the ingest's events can follow the suggestions' job next.
+        # Imported here, not at the top: the recommender reaches ``uadas_core.readers.type_inference`` through the
+        # fingerprint, and the parent side's import probe (``test_sandbox_boundary.py``) holds this module to
+        # loading no reader module at all; the worker that runs this commit has the core bootstrapped anyway.
+        from uadas_api.stages.recommend import request_recommendations
+
+        follow_up = request_recommendations(
+            project=project, actor=ctx.actor, record=record
+        )
+        job_result["recommend_job_id"] = (
+            None if follow_up is None else str(follow_up.pk)
+        )
 
     return Completion(
-        result={
-            "dataset_id": dataset_id,
-            "storage_key": frame_key,
-            "sha256": result.sha256,
-            "row_count": result.row_count,
-            "column_count": result.column_count,
-            "source_format": result.source_format,
-            "size_bytes": result.size,
-        },
+        result=job_result,
         commit=commit,
         cleanup=lambda: _retire_frame(org, store, frame_key),
     )

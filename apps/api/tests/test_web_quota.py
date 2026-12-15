@@ -297,7 +297,7 @@ def test_a_new_upload_is_refused_once_the_rows_are_used_up(
         == "Your organization has reached its row quota."
     )
     assert (
-        held(world) > 0 and Job.objects.count() == 1
+        held(world) > 0 and Job.objects.filter(kind="ingest_dataset").count() == 1
     )  # only the first upload's hold remains
     limit(settings, rows=3)  # the twin: one row of room is enough to start another
     assert upload(world, name="c.csv").status_code == 202

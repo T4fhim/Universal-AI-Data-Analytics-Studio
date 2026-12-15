@@ -46,6 +46,7 @@ from uadas_api.pipeline.models import PipelineEdge, PipelineNode
 from uadas_api.sandbox.limits import SandboxLimits
 from uadas_api.stages import catalog, frames
 from uadas_api.stages.execute import execute
+from uadas_api.stages.recommend import request_recommendations
 from uadas_api.stages.serialize import sections_to_dicts, summary_lines
 from uadas_api.storage import keys, lifecycle
 from uadas_api.storage.errors import InvalidKeyError
@@ -265,8 +266,11 @@ def run_operation(ctx: JobContext) -> Completion:
         "sections": sections_to_dicts(executed.sections),
         "dataset_id": new_id if derived is not None else None,
         "parent_dataset_id": str(record.pk) if derived is not None else None,
+        "recommend_job_id": None,  # set in ``commit`` when a derived dataset's suggestions are queued
     }
-    if len(json.dumps(result)) > cfg.stage_max_result_bytes:
+    # Room for the follow-up job's id (a quoted UUID in place of ``null``), which ``commit`` writes after this check.
+    reserved = len(json.dumps(str(uuid.UUID(int=0)))) - len("null")
+    if len(json.dumps(result)) + reserved > cfg.stage_max_result_bytes:
         raise JobError(JobErrorCode.OUTPUT_TOO_LARGE)
 
     frame_key: str | None = None
@@ -318,6 +322,14 @@ def run_operation(ctx: JobContext) -> Completion:
             except IntegrityError:
                 raise JobError(JobErrorCode.CONFLICT) from None
         _record_provenance(project, record, created, payload, executed.title)
+        if created is not None:
+            # Chart intelligence CI.5b: a derived dataset gets its suggestions as an ingested one does (cleaning
+            # has no other hook; plan section 9.5). A refusal queues nothing and never fails the stage.
+            follow_up = request_recommendations(
+                project=project, actor=ctx.actor, record=created
+            )
+            if follow_up is not None:
+                result["recommend_job_id"] = str(follow_up.pk)
 
     cleanup = None
     if frame_key is not None:

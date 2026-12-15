@@ -304,6 +304,10 @@ def test_a_cleaning_run_derives_a_new_dataset_and_records_lineage(world: World) 
     assert result["kind"] == "dataset" and result["dataset_id"] == new_id
     assert result["parent_dataset_id"] == str(world.dataset.pk)
     assert result["sections"][0]["type"] == "key_value"
+    # Chart intelligence CI.5b: the derived dataset's suggestions were queued with it.
+    follow_up = Job.objects.get(kind="recommend_charts", params__dataset_id=new_id)
+    stage_job = Job.objects.get(kind="run_operation")
+    assert stage_job.result["recommend_job_id"] == str(follow_up.pk)
 
     nodes = list(PipelineNode.objects.filter(project=world.project))
     assert {n.kind for n in nodes} == {"dataset"} and len(nodes) == 2

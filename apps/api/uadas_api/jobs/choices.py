@@ -38,6 +38,9 @@ class JobKind(models.TextChoices):
     # Reduce a dataset exactly to one row per group for a chart (chart intelligence CI.4b):
     # ``uadas_api.stages.reduce``. The succeeded row is the cache entry of the reduced frame.
     REDUCE_CHART = "reduce_chart", "Reduce a dataset for a chart"
+    # Fingerprint a dataset and store the charts suggested for it (chart intelligence CI.5b):
+    # ``uadas_api.stages.recommend``. Started by ingest and by a stage that derives a dataset.
+    RECOMMEND_CHARTS = "recommend_charts", "Suggest charts for a dataset"
 
 
 class JobStatus(models.TextChoices):

@@ -191,6 +191,7 @@ def test_discovery_includes_every_workspace_pipeline_and_export_model() -> None:
         "workspaces.DatasetRecord",
         "workspaces.ChartSpec",
         "workspaces.Dashboard",
+        "workspaces.RecommendationSet",  # chart intelligence CI.5b
         "pipeline.PipelineNode",
         "pipeline.PipelineEdge",
         "pipeline.Recipe",

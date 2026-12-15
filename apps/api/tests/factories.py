@@ -33,7 +33,13 @@ from uadas_api.quotas.choices import UsageKind
 from uadas_api.quotas.models import OrganizationQuota, UsageCounter, UsageLedger
 from uadas_api.storage.models import OrphanedObject, WorkspaceHead
 from uadas_api.tenancy import TenantOwnedModel
-from uadas_api.workspaces.models import ChartSpec, Dashboard, DatasetRecord, Project
+from uadas_api.workspaces.models import (
+    ChartSpec,
+    Dashboard,
+    DatasetRecord,
+    Project,
+    RecommendationSet,
+)
 
 _counter = itertools.count(1)
 
@@ -143,6 +149,19 @@ def _chart_spec(organization: Organization, **kw: Any) -> ChartSpec:
     kw.setdefault("title", f"chart-{next(_counter)}")
     kw.setdefault("spec", {"category_column": "a", "value_column": "b"})
     return ChartSpec(organization=organization, project=project, **kw)
+
+
+@register(RecommendationSet)
+def _recommendation_set(organization: Organization, **kw: Any) -> RecommendationSet:
+    project = _parent(Project, organization, kw, "project")
+    dataset = _parent(DatasetRecord, organization, kw, "dataset")
+    kw.setdefault("fingerprint_version", 3)
+    kw.setdefault("recommender_version", 1)
+    kw.setdefault("fingerprint_hash", "0" * 64)
+    kw.setdefault("fingerprint", {})
+    return RecommendationSet(
+        organization=organization, project=project, dataset=dataset, **kw
+    )
 
 
 @register(Dashboard)
