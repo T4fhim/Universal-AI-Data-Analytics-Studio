@@ -30,8 +30,9 @@ from __future__ import annotations
 import itertools
 import math
 from collections import Counter
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 
 from uadas_core.analysis.fingerprint import (
     CardinalityClass,
@@ -228,7 +229,9 @@ def _eligible(
 
 
 def _chains(
-    eligible: Sequence[ColumnFingerprint], fingerprint: DataFingerprint
+    eligible: Sequence[ColumnFingerprint],
+    fingerprint: DataFingerprint,
+    focus_positions: frozenset[int] | None = None,
 ) -> list[tuple[ColumnFingerprint, ...]]:
     """Two-level hierarchies among ``eligible``, outermost first (``region, country``).
 
@@ -241,16 +244,28 @@ def _chains(
         parent, child = allowed.get(pair.parent), allowed.get(pair.child)
         if parent is not None and child is not None:
             chains.append((parent, child))
+    if focus_positions is not None:
+        # Stable: a chain holding a selected column goes first, so the per-slot cap cannot drop it.
+        chains.sort(
+            key=lambda chain: focus_positions.isdisjoint(c.position for c in chain)
+        )
     return chains
 
 
 def _options(
-    slot: Slot, eligible: list[ColumnFingerprint], fingerprint: DataFingerprint
+    slot: Slot,
+    eligible: list[ColumnFingerprint],
+    fingerprint: DataFingerprint,
+    focus_positions: frozenset[int] | None = None,
 ) -> list[tuple[ColumnFingerprint, ...] | None]:
     """The ways to fill one slot; ``None`` stands for "leave it empty" and is offered only when it is optional."""
     options: list[tuple[ColumnFingerprint, ...] | None]
     if slot.nested:
-        chains = _chains(eligible, fingerprint) if slot.min_count <= 2 else []
+        chains = (
+            _chains(eligible, fingerprint, focus_positions)
+            if slot.min_count <= 2
+            else []
+        )
         options = list(chains[:MAX_COLUMNS_PER_SLOT])
     elif slot.max_count == 1:
         options = [(column,) for column in eligible[:MAX_COLUMNS_PER_SLOT]]
@@ -305,6 +320,7 @@ def _salience_order(fingerprint: DataFingerprint) -> list[ColumnFingerprint]:
 def generate_candidates(
     fingerprint: DataFingerprint,
     charts: Mapping[str, ChartRegistration] | None = None,
+    focus: Collection[str] | None = None,
 ) -> list[Candidate]:
     """Every valid candidate for ``fingerprint``, in a deterministic order.
 
@@ -313,6 +329,10 @@ def generate_candidates(
         charts: The registrations to consider; the live registry by default. A registration without a fit is
             skipped (a plugin chart that declared none is never recommended), and so is every variant marked
             ``explicit`` (offered only when the user asks).
+        focus: A column selection ("suggest for this selection", CI.5): when given, only candidates that bind
+            at least one of these columns are kept, and the selected columns are offered to each slot first so
+            the per-slot cap never hides them. A name the fingerprint does not hold selects nothing; an empty
+            selection keeps no candidate.
 
     Returns:
         The candidates, chart by chart (sorted by name), each chart's plain form before its variants. Never
@@ -327,6 +347,12 @@ def generate_candidates(
         for column in _salience_order(fingerprint)
         if name_counts[column.name] == 1
     ]
+    focus_positions: frozenset[int] | None = None
+    if focus is not None:
+        wanted = set(focus)
+        # Stable: the selected columns go first, in salience order, so the per-slot cap cannot drop them.
+        columns.sort(key=lambda column: column.name not in wanted)
+        focus_positions = frozenset(c.position for c in columns if c.name in wanted)
     candidates: list[Candidate] = []
     for chart in sorted(registry):
         registration = registry[chart]
@@ -337,7 +363,14 @@ def generate_candidates(
         for variant in (None, *(v for v in fit.variants if not v.explicit)):
             candidates.extend(
                 _variant_candidates(
-                    chart, fit, variant, list_fields, fingerprint, columns, exact
+                    chart,
+                    fit,
+                    variant,
+                    list_fields,
+                    fingerprint,
+                    columns,
+                    exact,
+                    focus_positions,
                 )
             )
     return candidates
@@ -351,6 +384,7 @@ def _variant_candidates(
     fingerprint: DataFingerprint,
     columns: Sequence[ColumnFingerprint],
     exact: bool,
+    focus_positions: frozenset[int] | None = None,
 ) -> list[Candidate]:
     """The candidates of one chart variant (see :func:`generate_candidates`)."""
     min_rows, max_rows = fit.rows_for(variant)
@@ -362,7 +396,10 @@ def _variant_candidates(
     per_slot: list[list[tuple[ColumnFingerprint, ...] | None]] = []
     for slot in slots:
         options = _options(
-            slot, _eligible(slot, columns, fingerprint, exact), fingerprint
+            slot,
+            _eligible(slot, columns, fingerprint, exact),
+            fingerprint,
+            focus_positions,
         )
         if not options:  # a required slot nothing can fill
             return []
@@ -378,6 +415,8 @@ def _variant_candidates(
         positions = [column.position for b in bindings for column in b.columns]
         if len(positions) != len(set(positions)):  # one column in two slots
             continue
+        if focus_positions is not None and focus_positions.isdisjoint(positions):
+            continue  # before the cap: bindings outside the selection must not use it up
         # A variant whose own slots are all left empty draws the plain chart again under another name.
         if variant is not None and variant.slots:
             own = {slot.field for slot in variant.slots}
@@ -387,3 +426,183 @@ def _variant_candidates(
         if len(found) >= MAX_BINDINGS_PER_VARIANT:
             break
     return found
+
+
+# ------------------------------------------------------------------------------------ gate 3: the dataset
+
+
+class SpecProblem(StrEnum):
+    """Why a chart spec does not fit a dataset (plan section 3.8, gate 3). Closed, so it can be shown and logged."""
+
+    UNKNOWN_CHART = "unknown_chart"  # not registered, or registered without a fit
+    UNKNOWN_VARIANT = "unknown_variant"  # a literal (``variant="..."``) no variant of the chart defines
+    TOO_FEW_ROWS = "too_few_rows"
+    TOO_MANY_ROWS = "too_many_rows"
+    MISSING_FIELD = "missing_field"  # a required slot left empty
+    WRONG_COUNT = "wrong_count"  # a list slot given too few or too many columns
+    MISSING_COLUMN = "missing_column"  # not in the dataset, or a name it holds twice
+    UNUSABLE_COLUMN = (
+        "unusable_column"  # all null, constant, of an ambiguous or unsupported type
+    )
+    ROLE_MISMATCH = "role_mismatch"
+    CARDINALITY = "cardinality"
+    NEEDS_UNMET = (
+        "needs_unmet"  # proven to break a hard need (a negative value in a treemap)
+    )
+    NOT_UNIQUE = "not_unique"  # proven to repeat a value a slot needs unique
+    REPEATED_COLUMN = "repeated_column"  # one column in two slots, or twice in one list
+
+
+@dataclass(frozen=True, slots=True)
+class SpecIssue:
+    """The first problem :func:`check_spec_fit` found, and the builder parameter it concerns (never a value)."""
+
+    problem: SpecProblem
+    field: str | None = None
+
+
+def check_spec_fit(
+    chart: str,
+    params: Mapping[str, object],
+    fingerprint: DataFingerprint,
+    charts: Mapping[str, ChartRegistration] | None = None,
+) -> SpecIssue | None:
+    """Gate 3: whether ``params`` can be drawn as ``chart`` from the dataset ``fingerprint`` describes.
+
+    ``None`` means it fits. It checks what the fingerprint can decide: every bound column exists once, is usable,
+    has a role and a number of levels the slot accepts, and the dataset's rows are within the chart's bounds.
+    Unlike :func:`generate_candidates` it judges a spec someone *chose*, so it refuses only what is known to be
+    wrong: a hard need or a unique slot is refused when the fingerprint proves the violation (a sample that holds
+    a negative value), never because a sample cannot prove it holds, and a name hint is a ranking signal, not a
+    rule (a candlestick over columns named ``o, h, l, c`` is valid). The builder remains the last check. Gates 1
+    and 2 (shape, allowed fields) run before it, so unknown parameters are not its concern.
+
+    Every suggestion :func:`generate_candidates` makes passes this gate on its own fingerprint
+    (``tests/visualization/test_chart_candidates.py`` proves it over the gold set).
+    """
+    registry = list_charts() if charts is None else charts
+    registration = registry.get(chart)
+    fit = None if registration is None else registration.fit
+    if fit is None:
+        return SpecIssue(SpecProblem.UNKNOWN_CHART)
+    # An empty value (``variant: None``, ``y2_column: ""``) is an absent parameter everywhere below.
+    params = {name: value for name, value in params.items() if not _empty(value)}
+    variant = _variant_of(fit, params)
+    if variant is _NO_VARIANT:
+        return SpecIssue(SpecProblem.UNKNOWN_VARIANT)
+    chosen = variant if isinstance(variant, Variant) else None
+    min_rows, max_rows = fit.rows_for(chosen)
+    if fingerprint.rows < min_rows:
+        return SpecIssue(SpecProblem.TOO_FEW_ROWS)
+    if max_rows is not None and fingerprint.rows > max_rows:
+        return SpecIssue(SpecProblem.TOO_MANY_ROWS)
+    exact = is_exact(fingerprint)
+    by_name: dict[str, list[ColumnFingerprint]] = {}
+    for column in fingerprint.columns:
+        by_name.setdefault(column.name, []).append(column)
+    bound: set[object] = set()
+    for slot in fit.slots_for(chosen):
+        value = params.get(slot.field)
+        problem = _slot_problem(slot, value, by_name, fingerprint, exact)
+        if problem is None and value is not None:
+            names = _names(value)
+            # One column in two slots, or twice in one list, is refused by the candidates' hard rule too.
+            if len(set(names)) != len(names) or bound.intersection(names):
+                problem = SpecProblem.REPEATED_COLUMN
+            bound.update(names)
+        if problem is not None:
+            return SpecIssue(problem, slot.field)
+    return None
+
+
+def _empty(value: object) -> bool:
+    return value is None or value == "" or value == [] or value == ()
+
+
+def _names(value: object) -> list[object]:
+    return list(value) if isinstance(value, list | tuple) else [value]
+
+
+_NO_VARIANT = object()
+
+
+def _variant_of(fit: ChartFit, params: Mapping[str, object]) -> Variant | object | None:
+    """The variant ``params`` draws: its literals all match, and a variant known only by its own slots has one
+    filled. Of several, the one whose slots cover the most parameters (a stacked bar over a plain one).
+    :data:`_NO_VARIANT` when a literal matches none."""
+    literal_fields = {name for v in fit.variants for name, _ in v.literals}
+    given = {name: params[name] for name in literal_fields if name in params}
+    base_fields = {slot.field for slot in fit.slots}
+    best: Variant | object | None = _NO_VARIANT
+    best_key = (-1, -1)
+    for variant in (None, *fit.variants):
+        literals = dict(variant.literals) if variant is not None else {}
+        if given.keys() != literals.keys() or any(
+            given[name] != value for name, value in literals.items()
+        ):
+            continue
+        if variant is not None and not literals:
+            own = {slot.field for slot in variant.slots} - base_fields
+            if not own & params.keys():
+                continue
+        covered = len({slot.field for slot in fit.slots_for(variant)} & params.keys())
+        key = (covered, len(literals))
+        if key > best_key:
+            best, best_key = variant, key
+    return best
+
+
+def _slot_problem(
+    slot: Slot,
+    value: object,
+    by_name: Mapping[str, list[ColumnFingerprint]],
+    fingerprint: DataFingerprint,
+    exact: bool,
+) -> SpecProblem | None:
+    if _empty(value):
+        return SpecProblem.MISSING_FIELD if slot.required else None
+    names = _names(value)
+    if not slot.min_count <= len(names) <= slot.max_count:
+        return SpecProblem.WRONG_COUNT
+    for name in names:
+        found = by_name.get(name) if isinstance(name, str) else None
+        if not found or len(found) != 1:
+            return SpecProblem.MISSING_COLUMN
+        column = found[0]
+        if not column.usable:
+            return SpecProblem.UNUSABLE_COLUMN
+        if column.role not in slot.roles:
+            return SpecProblem.ROLE_MISMATCH
+        if not _within(levels_of(column), slot.distinct):
+            return SpecProblem.CARDINALITY
+        if _needs_broken(column, slot.needs, exact):
+            return SpecProblem.NEEDS_UNMET
+        if slot.unique and _proven_repeated(column, fingerprint, exact):
+            return SpecProblem.NOT_UNIQUE
+    return None
+
+
+def _needs_broken(
+    column: ColumnFingerprint, needs: frozenset[Need], exact: bool
+) -> bool:
+    """Whether the fingerprint *proves* a hard need broken (the mirror of :func:`_hard_needs_hold`)."""
+    shape = column.distribution
+    if Need.NON_NEGATIVE in needs and shape is not None and shape.negative_share > 0:
+        return True  # a sample that holds a negative value proves the file does
+    return (
+        Need.NON_INCREASING in needs
+        and exact
+        and column.row_order is not None
+        and column.row_order not in _NON_INCREASING_ORDERS
+    )
+
+
+def _proven_repeated(
+    column: ColumnFingerprint, fingerprint: DataFingerprint, exact: bool
+) -> bool:
+    """Proven only on an exact count: a value seen twice, or two nulls (each is drawn as the same
+    ``(missing)`` level). One null is one more distinct label, not a repeat."""
+    if not (exact and column.distinct_exact):
+        return False
+    nulls = round(column.missing_share * fingerprint.rows)
+    return nulls >= 2 or column.distinct < fingerprint.rows - nulls

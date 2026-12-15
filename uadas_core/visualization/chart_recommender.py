@@ -23,13 +23,13 @@ instead of hardcoded per chart, and the weights are tuned against the gold set
 (``tests/visualization/gold_set.py``), not by feel. Every stage is a pure function of the fingerprint, so the
 same dataset always gives the same suggestions, and a cached fingerprint is enough to recommend again.
 
-Not built here (each joins with its first consumer): a user goal or column selection that narrows the intents
-(CI.5's "suggest for this selection"), the render plan (CI.4), and the AI re-ranker (CI.7).
+A column selection narrows the candidates (``focus``, CI.5's "suggest for this selection"). Not built here: a
+free-text goal and the AI re-ranker (CI.7).
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 
 import pandas as pd
@@ -185,6 +185,7 @@ def recommend_from_fingerprint(
     fingerprint: DataFingerprint,
     max_suggestions: int = 5,
     charts: Mapping[str, ChartRegistration] | None = None,
+    focus: Collection[str] | None = None,
 ) -> list[ChartSuggestion]:
     """Rank candidate charts for a fingerprinted dataset (stages 2 to 4). Deterministic and never raises on one.
 
@@ -192,13 +193,16 @@ def recommend_from_fingerprint(
         fingerprint: The dataset's description.
         max_suggestions: Maximum number of suggestions to return.
         charts: The chart registrations to choose from; the live registry by default.
+        focus: A column selection ("suggest for this selection", CI.5): only charts that show at least one of
+            these columns are ranked (see :func:`~uadas_core.visualization.chart_candidates.generate_candidates`).
+            The scoring is unchanged, so the same selection always gives the same list; ``None`` ranks them all.
     """
     if max_suggestions <= 0:
         return []
     intents = dataset_intents(fingerprint)
     scored = [
         _score(candidate, intents, fingerprint)
-        for candidate in generate_candidates(fingerprint, charts)
+        for candidate in generate_candidates(fingerprint, charts, focus)
     ]
     # A chart that answers no question this dataset supports (a line whose x is a measure, where there is no
     # time column) is valid but pointless, and its reason would state a question the data cannot answer.

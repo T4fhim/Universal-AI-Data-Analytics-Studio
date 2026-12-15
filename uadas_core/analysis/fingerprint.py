@@ -44,7 +44,7 @@ import logging
 import math
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from functools import partial
@@ -354,6 +354,181 @@ class DataFingerprint:
     def fingerprint_hash(self) -> str:
         """SHA-256 of :meth:`to_json`: the provenance key of a recommendation set."""
         return hashlib.sha256(self.to_json().encode("utf-8")).hexdigest()
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> DataFingerprint:
+        """The fingerprint :meth:`to_dict` wrote, so a stored one can be ranked again without the data (CI.5).
+
+        Strict on purpose: a fingerprint of another :data:`FINGERPRINT_VERSION` was made by other rules, so it
+        is refused rather than read (the caller fingerprints the dataset again), and a missing or unknown key
+        or an enum value this version does not define raises too. Every failure is a ``ValueError`` whose
+        text names no value (a column name is tenant text).
+        """
+        if not isinstance(data, Mapping) or data.get("version") != FINGERPRINT_VERSION:
+            raise ValueError("not a fingerprint of this version")
+        lists = (
+            "notes",
+            "grain",
+            "columns",
+            "correlations",
+            "hierarchies",
+            "time_signals",
+        )
+        if not all(isinstance(data.get(name), list) for name in lists) or not all(
+            isinstance(column, Mapping) and isinstance(column.get("issues"), list)
+            for column in data["columns"]
+        ):
+            raise ValueError("not a valid fingerprint")
+        try:
+            fingerprint = cls(
+                **{
+                    **data,
+                    "notes": tuple(data["notes"]),
+                    "grain": tuple(data["grain"]),
+                    "columns": tuple(_column_from(c) for c in data["columns"]),
+                    "correlations": tuple(
+                        CorrelationPair(**p) for p in data["correlations"]
+                    ),
+                    "hierarchies": tuple(
+                        DimensionPair(**p) for p in data["hierarchies"]
+                    ),
+                    "time_signals": tuple(
+                        TimeSignal(**s) for s in data["time_signals"]
+                    ),
+                }
+            )
+        except (KeyError, TypeError, ValueError):
+            raise ValueError("not a valid fingerprint") from None
+        if not _well_typed(fingerprint):
+            raise ValueError("not a valid fingerprint")
+        return fingerprint
+
+
+_ROW_ORDERS = frozenset({"ascending", "descending", "flat", "mixed"})
+_GRANULARITIES = frozenset(
+    {"subsecond", "second", "minute", "hour", "day", "week", "month", "quarter", "year"}
+    | {"single", "irregular"}
+)
+
+
+def _count(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _real(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def _maybe_real(value: Any) -> bool:
+    return value is None or _real(value)
+
+
+def _strings(values: Any) -> bool:
+    return all(isinstance(value, str) for value in values)
+
+
+def _well_typed(fp: DataFingerprint) -> bool:
+    """Whether every field read back holds the type and the closed value it was written with.
+
+    The dataclasses do not check types, and a stored row is data: ``rows: "12"`` would only fail later, as a
+    ``TypeError`` deep in the recommender, and a string where a list belongs would become a tuple of letters.
+    """
+    width = len(fp.columns)
+    return (
+        all(_count(v) for v in (fp.rows, fp.column_count, fp.sampled_rows))
+        and _real(fp.confidence)
+        and _strings(fp.notes)
+        and _strings(fp.grain)
+        and fp.shape in ("long", "wide")
+        and _maybe_real(fp.duplicate_share)
+        and all(_column_well_typed(column) for column in fp.columns)
+        and all(
+            _count(p.left)
+            and _count(p.right)
+            and p.left < width
+            and p.right < width
+            and _real(p.pearson)
+            and _real(p.spearman)
+            for p in fp.correlations
+        )
+        and all(
+            _count(p.child)
+            and _count(p.parent)
+            and p.child < width
+            and p.parent < width
+            and _real(p.distinct_ratio)
+            for p in fp.hierarchies
+        )
+        and all(
+            _count(t.time)
+            and _count(t.measure)
+            and t.time < width
+            and t.measure < width
+            and _maybe_real(t.trend_tau)
+            and (t.seasonality_lag is None or _count(t.seasonality_lag))
+            and _maybe_real(t.seasonality_strength)
+            for t in fp.time_signals
+        )
+    )
+
+
+def _column_well_typed(column: ColumnFingerprint) -> bool:
+    shape, time = column.distribution, column.time
+    return (
+        isinstance(column.name, str)
+        and isinstance(column.dtype, str)
+        and _count(column.position)
+        and _count(column.distinct)
+        and isinstance(column.distinct_exact, bool)
+        and _real(column.role_confidence)
+        and _real(column.missing_share)
+        and (column.row_order is None or column.row_order in _ROW_ORDERS)
+        and (
+            shape is None
+            or (
+                all(
+                    _real(v)
+                    for v in (
+                        shape.minimum,
+                        shape.maximum,
+                        shape.outlier_share,
+                        shape.zero_share,
+                        shape.negative_share,
+                    )
+                )
+                and _maybe_real(shape.skew)
+                and _maybe_real(shape.excess_kurtosis)
+                and isinstance(shape.bimodal_hint, bool)
+            )
+        )
+        and (
+            time is None
+            or (
+                time.granularity in _GRANULARITIES
+                and _real(time.regularity)
+                and _maybe_real(time.coverage)
+                and _real(time.span_seconds)
+                and isinstance(time.minimum, str)
+                and isinstance(time.maximum, str)
+            )
+        )
+    )
+
+
+def _column_from(data: Mapping[str, Any]) -> ColumnFingerprint:
+    distribution, time = data["distribution"], data["time"]
+    return ColumnFingerprint(
+        **{
+            **data,
+            "role": SemanticRole(data["role"]),
+            "cardinality": CardinalityClass(data["cardinality"]),
+            "issues": tuple(Issue(issue) for issue in data["issues"]),
+            "distribution": (
+                None if distribution is None else DistributionShape(**distribution)
+            ),
+            "time": None if time is None else TimeStructure(**time),
+        }
+    )
 
 
 # ------------------------------------------------------------------------------------ helpers

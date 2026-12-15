@@ -1,6 +1,6 @@
 # Phase 4 — Chart intelligence: automatic, per-dataset visualization selection
 
-**Status: DRAFT, all four §6 decisions answered (2026-10-28); CI.0 done (`plans/phase-4-ci0-findings.md`, §6 has the measurements); CI.1 (fingerprint), CI.2 (`ChartFit`), CI.3 (recommender v2), CI.4a (the render plan and the reduction it may use), CI.4b (the pyarrow executor, the `reduce_chart` job and its cache), CI.4c (the render serves the plan and the reduction) and CI.8a (the ECharts foundation, no chart ported yet) are built (§3.1, §3.3, §3.4, §3.6 and §3.7, "As built"); the first port wave CI.8b is next. Revised the same day: renderer order is ECharts (core), Plotly (second),
+**Status: DRAFT, all four §6 decisions answered (2026-10-28); CI.0 done (`plans/phase-4-ci0-findings.md`, §6 has the measurements); CI.1 (fingerprint), CI.2 (`ChartFit`), CI.3 (recommender v2), CI.4a (the render plan and the reduction it may use), CI.4b (the pyarrow executor, the `reduce_chart` job and its cache), CI.4c (the render serves the plan and the reduction) CI.8a (the ECharts foundation), CI.8b (line, area, dual axis and candlestick on ECharts) and CI.5a (gate 3, the column selection, the stored fingerprint read back) are built (§3.1, §3.3, §3.4, §3.6, §3.7 and §3.8, "As built"); CI.5b (the stored set and its job) is next. Revised the same day: renderer order is ECharts (core), Plotly (second),
 D3 (third), as the user decided.** It extends Phase 4 step 7 (the Tier-1
 chart catalogue, complete) and is referenced from `plans/web-transition-glass-box-studio.md` as Phase 4.9.
 It is step 8 of `plans/phase-4-design-reference.md` §7; the design-language skill moved to step 9.
@@ -444,6 +444,22 @@ in the container. Wave 8b's charts (line in three looks, candlestick) are EChart
 A `ChartSpec` accepted from a recommendation is created through the same three gates. The recommendation's provenance
 (fingerprint hash, recommender version, terms) is stored on the recommendation set, not in `ChartSpec.spec`, which stays
 exactly the builder's parameters (backward compatible; no change to the existing field-set check).
+
+**As built (CI.5a, 2026-12-15): the core half of CI.5.** CI.5 is split like CI.4: **5a** core (this), **5b** the
+`RecommendationSet` model, the `recommend_charts` job and the ingest/stage hooks, **5c** routes, SSE, accept, OpenAPI.
+- Gate 3 is `check_spec_fit(chart, params, fingerprint) -> SpecIssue | None` (`chart_candidates.py`), a closed `SpecProblem`
+  plus the builder parameter it concerns, never a value. It reads the variant from the spec (literals, or a slot only that
+  variant has; of several, the one covering most parameters) and checks rows, presence, count, usability, role and levels per
+  slot. It judges a *chosen* spec, so it refuses only what the fingerprint **proves** wrong: a sample holding a negative value
+  breaks a non-negative need, a repeated value breaks a unique slot only on an exact fingerprint, and name hints are not rules.
+  Invariant, tested over all 29 gold cases: every candidate the recommender can make passes it.
+- The selection: `generate_candidates` / `recommend_from_fingerprint` take `focus` (column names). Only candidates that bind a
+  selected column are kept, the selected columns go first in each slot so the per-slot cap cannot hide them, and the filter
+  runs before the per-variant cap. Scoring is unchanged and `None` is byte-identical to before, so `RECOMMENDER_VERSION` stays 1.
+  A goal (free text) is CI.7's; without the AI layer the selection is the narrowing.
+- `DataFingerprint.from_dict` reads a stored fingerprint back (equal, same hash, same ranking), refusing another
+  `FINGERPRINT_VERSION` and any missing, unknown or out-of-enum field with a `ValueError` that quotes nothing; the caller
+  fingerprints again; it also checks every type and closed value (a stored row is data). One column in two slots is `repeated_column`, an empty value is an absent parameter, and a selected column also survives the cap of a hierarchy slot. Proved by `tests/visualization/test_spec_fit.py` (56).
 
 ### 3.9 The AI layer (bounded, optional, off by default until it earns its place)
 
