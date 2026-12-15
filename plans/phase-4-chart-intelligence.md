@@ -425,7 +425,13 @@ writes `options` (every draw whose chart has a builder, checked by `validate_opt
 its own `<name>, ECharts` box through `ChartView` with the figure as fallback, and `charts.golden.spec.ts` takes
 `<name>.echarts.png` of it (line, line_area, line_dual_axis; the Plotly baselines are unchanged, 48/48 in the container).
 Found by looking at them: the theme puts title and legend both top-left, so the dual axis puts its legend at `top: 28`; any
-later titled chart with a legend needs the same (or a theme change). **Still owed by 8b:** candlestick.
+later titled chart with a legend needs the same (or a theme change).
+
+**As built (CI.8b part 4, 2026-12-15): the candlestick; 8b complete.** `CandlestickOptionBuilder` (`advanced_charts.py`), sharing
+`_check_candles` with the figure: points are `[x, open, close, low, high]` (ECharts' OCLH, not Plotly's OHLC) with an `encode`, a
+`scale` price axis, and the volume as a second grid at a quarter of the height with the axis pointer linked. Proved candle by
+candle against the figure's trace (`test_candlestick_option.py`); two goldens (`candlestick`, `candlestick_price_only`), 50/50
+in the container. Wave 8b's charts (line in three looks, candlestick) are ECharts-first.
 
 ### 3.8 The validated spec: three gates
 

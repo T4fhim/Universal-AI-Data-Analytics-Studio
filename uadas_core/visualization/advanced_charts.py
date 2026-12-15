@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import contextlib
 import html
+from typing import Any
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -31,6 +32,11 @@ from uadas_core.visualization.base_chart import (
     BaseChart,
     category_groups,
     validate_columns,
+)
+from uadas_core.visualization.base_option_builder import (
+    BaseOptionBuilder,
+    axis_values,
+    number_values,
 )
 from uadas_core.visualization.categorical_charts import ordered_buckets
 from uadas_core.visualization.continuous_charts import _end_dot_sizes
@@ -544,6 +550,19 @@ class FunnelChart(BaseChart):
         return fig
 
 
+def _check_candles(
+    dataframe: pd.DataFrame,
+    x_column: str,
+    price_columns: list[str],
+    volume_column: str | None,
+) -> None:
+    """The candlestick's spec rules, shared by both builders so Plotly and ECharts refuse the same specs."""
+    numeric_columns = price_columns + ([volume_column] if volume_column else [])
+    validate_columns(dataframe, x_column, *numeric_columns)
+    for column in numeric_columns:
+        _require_numeric(dataframe, column)
+
+
 class CandlestickChart(BaseChart):
     """Price candles (open, high, low, close at each x), with an optional volume pane beneath."""
 
@@ -576,12 +595,12 @@ class CandlestickChart(BaseChart):
             ServiceError: If a named column does not exist, or any of the
                 price columns or ``volume_column`` is not numeric.
         """
-        price_columns = [open_column, high_column, low_column, close_column]
-        numeric_columns = price_columns + ([volume_column] if volume_column else [])
-        validate_columns(dataframe, x_column, *numeric_columns)
-        for column in numeric_columns:
-            _require_numeric(dataframe, column)
-
+        _check_candles(
+            dataframe,
+            x_column,
+            [open_column, high_column, low_column, close_column],
+            volume_column,
+        )
         candles = go.Candlestick(
             x=dataframe[x_column],
             open=dataframe[open_column],
@@ -620,6 +639,102 @@ class CandlestickChart(BaseChart):
         fig.update_xaxes(rangeslider_visible=False)
         fig.update_layout(title=title or f"{close_column} over {x_column}")
         return fig
+
+
+class CandlestickOptionBuilder(BaseOptionBuilder):
+    """The ECharts option of :class:`CandlestickChart` (CI.8b): the same candles, and the volume as a second grid.
+
+    Each point is ``[x, open, close, low, high]``: ECharts' own order is open, close, low, high (not Plotly's
+    OHLC), and the ``encode`` maps the five dimensions to the axes. The price axis has ``scale``, as Plotly's
+    candlestick axis does not reach down to zero. The volume pane is a second grid under the first, a quarter
+    of the height as in the figure, with the x axis pointer linked across both; the theme colours the candles
+    (a hollow green rise, a filled red fall). No ``dataZoom``: the figure's mode bar zooms, and the option's
+    controls come with the workbench (the theme's single grid is replaced by two here).
+    """
+
+    @classmethod
+    def build_option(
+        cls,
+        dataframe: pd.DataFrame,
+        x_column: str,
+        open_column: str,
+        high_column: str,
+        low_column: str,
+        close_column: str,
+        volume_column: str | None = None,
+        title: str | None = None,
+    ) -> dict[str, Any]:
+        _check_candles(
+            dataframe,
+            x_column,
+            [open_column, high_column, low_column, close_column],
+            volume_column,
+        )
+        xs, x_type = axis_values(dataframe[x_column])
+        columns = (open_column, close_column, low_column, high_column)
+        values = zip(*(number_values(dataframe[c]) for c in columns), strict=True)
+        candles = {
+            "type": "candlestick",
+            "name": "Price",
+            "encode": {"x": 0, "y": [1, 2, 3, 4]},
+            "data": [[x, *row] for x, row in zip(xs, values, strict=True)],
+        }
+        price_axis = {
+            "type": "value",
+            "scale": True,
+            "name": "Price",
+            "nameLocation": "middle",
+            "nameGap": 45,
+        }
+        x_axis = {
+            "type": x_type,
+            "name": x_column,
+            "nameLocation": "middle",
+            "nameGap": 30,
+        }
+        option: dict[str, Any] = {
+            "title": {"text": title or f"{close_column} over {x_column}"},
+            "tooltip": {"trigger": "axis"},
+            "xAxis": x_axis,
+            "yAxis": price_axis,
+            "series": [candles],
+        }
+        if volume_column:
+            option.update(
+                grid=[{"bottom": "33%"}, {"top": "72%"}],
+                axisPointer={"link": [{"xAxisIndex": "all"}]},
+                xAxis=[
+                    {"type": x_type, "gridIndex": 0, "axisLabel": {"show": False}},
+                    {**x_axis, "gridIndex": 1},
+                ],
+                yAxis=[
+                    {**price_axis, "gridIndex": 0},
+                    {
+                        "type": "value",
+                        "gridIndex": 1,
+                        "name": volume_column,
+                        "nameLocation": "middle",
+                        "nameGap": 45,
+                        "splitNumber": 2,
+                    },
+                ],
+                series=[
+                    candles,
+                    {
+                        "type": "bar",
+                        "name": "Volume",
+                        "xAxisIndex": 1,
+                        "yAxisIndex": 1,
+                        "data": [
+                            [x, v]
+                            for x, v in zip(
+                                xs, number_values(dataframe[volume_column]), strict=True
+                            )
+                        ],
+                    },
+                ],
+            )
+        return option
 
 
 # The mini charts a KPI card can carry under its number (the Tier-1 V21 idiom): a line with a dot

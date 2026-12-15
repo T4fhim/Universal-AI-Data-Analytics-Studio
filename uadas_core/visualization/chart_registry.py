@@ -26,6 +26,7 @@ from uadas_core.core.logger import get_logger
 from uadas_core.visualization.advanced_charts import (
     BubbleChart,
     CandlestickChart,
+    CandlestickOptionBuilder,
     FunnelChart,
     HeatmapChart,
     KpiChart,
@@ -733,10 +734,11 @@ def _register_builtins() -> None:
                         name_hints=("volume", "vol"),
                     ),
                 ),
-                _PLOTLY,
+                _ECHARTS_FIRST,
                 min_rows=5,
                 encoding=Encoding.POSITION,
             ),
+            option_builder=CandlestickOptionBuilder,
         ),
     )
     register_chart(
