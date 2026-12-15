@@ -38,6 +38,7 @@ from uadas_api.web.job_events import router as job_events_router
 from uadas_api.web.jobs import router as jobs_router
 from uadas_api.web.pipeline import router as pipeline_router
 from uadas_api.web.projects import router as projects_router
+from uadas_api.web.recommendations import router as recommendations_router
 from uadas_api.web.reports import router as reports_router
 from uadas_api.web.stages import STAGE_ROUTERS
 
@@ -85,6 +86,7 @@ def _wire_routers(target: NinjaAPI) -> None:
         assistant_router,  # 3.7: SSE (async views)
         pipeline_router,
         charts_router,
+        recommendations_router,  # chart intelligence CI.5c
         dashboards_router,
         reports_router,
         *STAGE_ROUTERS.values(),

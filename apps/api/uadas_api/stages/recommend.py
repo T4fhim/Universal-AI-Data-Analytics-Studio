@@ -125,6 +125,33 @@ def suggestion_json(suggestion: ChartSuggestion) -> dict[str, Any]:
     return data
 
 
+def current_set(record: DatasetRecord) -> RecommendationSet | None:
+    """The stored set of ``record`` for the running rule versions, or ``None`` (none yet, or only a stale one)."""
+    return (
+        RecommendationSet.objects.for_organization(record.organization_id)
+        .filter(
+            dataset=record,
+            fingerprint_version=FINGERPRINT_VERSION,
+            recommender_version=RECOMMENDER_VERSION,
+        )
+        .first()
+    )
+
+
+def find_job(record: DatasetRecord) -> Job | None:
+    """The latest ``recommend_charts`` job of ``record`` for these versions (the retry if there is one); never starts one."""
+    scope = Job.objects.for_organization(record.organization_id).filter(
+        kind=JobKind.RECOMMEND_CHARTS
+    )
+    found: Job | None = None
+    for retry in range(RETRIES + 1):
+        job = scope.filter(idempotency_key=cache_key(record.pk, retry)).first()
+        if job is None:
+            break
+        found = job
+    return found
+
+
 def request_recommendations(
     *, project: Project, actor: User | None, record: DatasetRecord
 ) -> Job | None:

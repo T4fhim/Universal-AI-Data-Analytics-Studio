@@ -1,6 +1,6 @@
 # Phase 4 — Chart intelligence: automatic, per-dataset visualization selection
 
-**Status: DRAFT, all four §6 decisions answered (2026-10-28); CI.0 done (`plans/phase-4-ci0-findings.md`, §6 has the measurements); CI.1 (fingerprint), CI.2 (`ChartFit`), CI.3 (recommender v2), CI.4a (the render plan and the reduction it may use), CI.4b (the pyarrow executor, the `reduce_chart` job and its cache), CI.4c (the render serves the plan and the reduction) CI.8a (the ECharts foundation), CI.8b (line, area, dual axis and candlestick on ECharts) and CI.5a (gate 3, the column selection, the stored fingerprint read back) and CI.5b (the stored set, its job, the ingest and stage triggers) are built (§3.1, §3.3, §3.4, §3.6, §3.7 and §3.8, "As built"); CI.5c (routes, SSE, accept) is next. Revised the same day: renderer order is ECharts (core), Plotly (second),
+**Status: DRAFT, all four §6 decisions answered (2026-10-28); CI.0 done (`plans/phase-4-ci0-findings.md`, §6 has the measurements); CI.1 (fingerprint), CI.2 (`ChartFit`), CI.3 (recommender v2), CI.4a (the render plan and the reduction it may use), CI.4b (the pyarrow executor, the `reduce_chart` job and its cache), CI.4c (the render serves the plan and the reduction) CI.8a (the ECharts foundation), CI.8b (line, area, dual axis and candlestick on ECharts) and CI.5a (gate 3, the column selection, the stored fingerprint read back) CI.5b (the stored set, its job, the ingest and stage triggers) and CI.5c (the routes) are built (§3.1, §3.3, §3.4, §3.6, §3.7 and §3.8, "As built"); CI.6 (the Suggested shelf) is next. Revised the same day: renderer order is ECharts (core), Plotly (second),
 D3 (third), as the user decided.** It extends Phase 4 step 7 (the Tier-1
 chart catalogue, complete) and is referenced from `plans/web-transition-glass-box-studio.md` as Phase 4.9.
 It is step 8 of `plans/phase-4-design-reference.md` §7; the design-language skill moved to step 9.
@@ -474,6 +474,22 @@ follow-up job id is in the ingest and stage job results (`recommend_job_id`); th
 the free-text goal is CI.7's. Proved by `apps/api/tests/test_stages_recommend.py` plus assertions in `test_ingest.py` and
 `test_web_stages.py`; OpenAPI unchanged. Ingest imports the hook inside its commit, not at module load: the recommender reaches
 `readers.type_inference` through the fingerprint, and `test_sandbox_boundary.py` holds the ingest module to loading no reader module.
+
+**As built (CI.5c, 2026-12-15): the routes; CI.5 complete.** `apps/api/uadas_api/web/recommendations.py`, under
+`.../datasets/{dataset_id}/recommendations`: `GET` (viewer) is read-only and answers `ready` (the stored suggestions),
+`pending` (with `job_id`), `unavailable` (the job and its retry failed, or it could not be queued) or `missing` (a dataset from
+before CI.5); a GET never starts work, so a cross-site link cannot spend job time. `POST` (viewer, capability `read`) starts the
+job. `POST .../select` (viewer, `render` throttle) ranks the stored fingerprint again for 1-50 columns, synchronously, never
+reading the data. `POST .../accept` (editor) runs gate 2 (`charts._check_spec`) and gate 3 against the stored fingerprint, a
+`422` with one fixed sentence per `SpecProblem`, and saves the `ChartSpec` bound to the path's dataset with `spec` exactly the
+builder's parameters. The "SSE event" is the existing job-event stream: the shelf follows `job_id` on `.../jobs/{id}/events`
+(closed fields only); no new stream route. Gate 3 runs only on accept: `charts_create` of a hand-made spec is unchanged (a
+dataset may have no stored fingerprint, and a stricter manual save would be a behaviour change of its own). `openapi.json` and
+`apps/web/src/api/schema.d.ts` regenerated (four operations); the IDOR walk covers them (two body builders added). Proved by
+`apps/api/tests/test_web_recommendations.py`, including a real-ASGI stream of the job to `succeeded`. Measured: a select over a fingerprint at the 1,000-column
+ceiling (`stages/fingerprint.MAX_COLUMNS`) takes 0.44 s, over the 200 ms target (110 ms at 200 columns); it is bounded by that
+ceiling and throttled, and is left for CI.9's load test rather than capped now. A start that loses a creation race answers with
+the job that won it.
 
 ### 3.9 The AI layer (bounded, optional, off by default until it earns its place)
 

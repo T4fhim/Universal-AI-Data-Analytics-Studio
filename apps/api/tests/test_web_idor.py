@@ -94,6 +94,12 @@ BODIES: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
     },
     "dashboards_update": lambda i: {"tiles": [_tile(i["chart_id"])]},
     "assistant_messages": lambda i: {"message": "walk"},  # 3.7 (SSE; no ids to forge)
+    # Chart intelligence CI.5c: no ids in the bodies; the dataset is in the path.
+    "recommendations_select": lambda i: {"columns": ["x"]},
+    "recommendations_accept": lambda i: {
+        "chart_type": "histogram",
+        "spec": {"column": "x"},
+    },
     "reports_create": lambda i: {
         "title": "walk",
         "format": "html",
