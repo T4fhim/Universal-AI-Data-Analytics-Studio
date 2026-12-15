@@ -11,6 +11,7 @@ import type { Locator, Page } from '@playwright/test'
 
 interface GalleryFigures {
   charts: Record<string, unknown>
+  options: Record<string, unknown>
   references: Record<string, unknown>
 }
 
@@ -46,6 +47,22 @@ test.describe('registered charts', () => {
       const chart = skinned(page, name)
       await settle(page, chart)
       await expect(chart).toHaveScreenshot(`${name}.png`)
+    })
+  }
+})
+
+// The ECharts goldens (CI.8b): one per chart ported to the core renderer, drawn by ChartView from the option the
+// core builder emits. Named `<name>.echarts.png` beside the Plotly golden of the same chart, which stays as it was.
+test.describe('ECharts options', () => {
+  for (const name of Object.keys(figures.options).sort()) {
+    test(name, async ({ page }) => {
+      await open(page, name)
+      const chart = page.getByRole('region', { name: `${name}, ECharts`, exact: true }).locator('figure.chart-echarts')
+      // One canvas: an instance left over from StrictMode's first mount would draw a second one.
+      await expect(chart.locator('canvas')).toHaveCount(1)
+      await page.evaluate(() => document.fonts.ready)
+      await page.mouse.move(0, 0)
+      await expect(chart.locator('.chart-host')).toHaveScreenshot(`${name}.echarts.png`)
     })
   }
 })

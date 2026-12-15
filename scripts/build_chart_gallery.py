@@ -30,6 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from uadas_core.visualization import chart_registry
+from uadas_core.visualization.base_option_builder import validate_option
 
 OUT = ROOT / "apps" / "web" / "src" / "charts" / "gallery-figures.json"
 
@@ -350,6 +351,27 @@ VARIANTS: dict[str, tuple[str, str, dict[str, Any]]] = {
 }
 
 
+def build_options() -> dict[str, Any]:
+    """The ECharts option of every draw whose chart has an option builder (CI.8b), from the same tables and specs.
+
+    Checked with ``validate_option`` here, as ``charts_render`` checks it, so the gallery cannot show an option
+    the API would refuse to serve. The ECharts goldens (``<name>.echarts.png``) are taken from these.
+    """
+    chart_registry._register_builtins()
+    tables = sample_tables()
+    options: dict[str, Any] = {}
+    draws = {name: (name, *SPECS[name]) for name in SPECS} | VARIANTS
+    for name in sorted(draws):
+        chart_name, table, kwargs = draws[name]
+        builder = chart_registry.get_chart(chart_name).option_builder
+        if builder is None:
+            continue
+        option = builder.build_option(tables[table].copy(), **kwargs)
+        validate_option(option)
+        options[name] = option
+    return options
+
+
 def build_figures() -> dict[str, Any]:
     chart_registry._register_builtins()
     registered = set(chart_registry.list_charts())
@@ -402,6 +424,7 @@ def reference_stacked() -> go.Figure:
 def render() -> str:
     document = {
         "charts": build_figures(),
+        "options": build_options(),
         "references": {"stacked": json.loads(reference_stacked().to_json())},
     }
     return json.dumps(document, indent=1, sort_keys=True) + "\n"

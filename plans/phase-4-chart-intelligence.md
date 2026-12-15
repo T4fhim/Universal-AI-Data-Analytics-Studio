@@ -418,9 +418,14 @@ CI.8a's choice). Proved by `tests/visualization/test_line_option.py` (the option
 **As built (CI.8b part 2, 2026-12-15): area and dual-axis options.** `LineOptionBuilder` now draws all three looks of the line.
 The area's end dot is a `symbolSize` on one data item (picked by the figure's own `_end_dot_sizes`), the series size 0, with
 `showAllSymbol` and `clip: false`; the dual axis is a `yAxis` pair, the right one without a split line, named series and a
-legend. Both proved point-for-point against the figure in `test_line_option.py`. Written without Docker, so no golden yet.
-**Still owed by 8b:** the ECharts goldens of the three line looks (Linux container; one batch), the gallery emitting options,
-then candlestick.
+legend. Both proved point-for-point against the figure in `test_line_option.py`.
+
+**As built (CI.8b part 3, 2026-12-15): the gallery emits options; the line's three ECharts goldens.** `build_chart_gallery.py`
+writes `options` (every draw whose chart has a builder, checked by `validate_option`) beside `charts`; the gallery draws each in
+its own `<name>, ECharts` box through `ChartView` with the figure as fallback, and `charts.golden.spec.ts` takes
+`<name>.echarts.png` of it (line, line_area, line_dual_axis; the Plotly baselines are unchanged, 48/48 in the container).
+Found by looking at them: the theme puts title and legend both top-left, so the dual axis puts its legend at `top: 28`; any
+later titled chart with a legend needs the same (or a theme change). **Still owed by 8b:** candlestick.
 
 ### 3.8 The validated spec: three gates
 

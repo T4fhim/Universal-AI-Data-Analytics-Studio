@@ -6,12 +6,13 @@
 // on the right. A multi-series stacked column (the OpenRouter-style reference the skin is tuned
 // against) comes first, with its Absolute|Percentage and Linear|Log chips. Not part of the
 // production bundle (index.html does not link it).
-import { StrictMode, useMemo, useState } from 'react'
+import { Fragment, StrictMode, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import '../index.css'
 import '../components/components.css'
 import './charts.css'
 import { ChartView } from './ChartView.tsx'
+import type { ChartPayload } from './ChartView.tsx'
 import { foundationPayload } from './foundation.ts'
 import type { FoundationVariant } from './foundation.ts'
 import figures from './gallery-figures.json'
@@ -19,6 +20,8 @@ import { PlotlyChart } from './PlotlyChart.tsx'
 import type { Figure } from './skin.ts'
 
 const charts = figures.charts as unknown as Record<string, Figure>
+// The ECharts option of each chart ported to the core renderer (CI.8b), from the real option builders.
+const options = figures.options as unknown as Record<string, unknown>
 const reference = figures.references.stacked as unknown as Figure
 
 function Box({ title, children }: { title: string; children: React.ReactNode }) {
@@ -43,6 +46,20 @@ function Pair({ name, figure }: { name: string; figure: Figure }) {
           <PlotlyChart figure={figure} skin label={`${name}, after`} controls />
         </div>
       </div>
+    </Box>
+  )
+}
+
+// A ported chart drawn the way the workbench will draw it: its option through ChartView, with its own figure as the
+// fallback, in a box of its own (`<name>, ECharts`) so the Plotly pair's goldens are untouched.
+function EChartsBox({ name }: { name: string }) {
+  const payload = useMemo<ChartPayload>(
+    () => ({ renderer: 'echarts', option: options[name], fallback: charts[name] }),
+    [name],
+  )
+  return (
+    <Box title={`${name}, ECharts`}>
+      <ChartView payload={payload} label={name} />
     </Box>
   )
 }
@@ -93,7 +110,10 @@ export function Gallery() {
         .sort()
         .filter((name) => only === null || only === name)
         .map((name) => (
-          <Pair key={name} name={name} figure={charts[name]} />
+          <Fragment key={name}>
+            <Pair name={name} figure={charts[name]} />
+            {name in options && <EChartsBox name={name} />}
+          </Fragment>
         ))}
     </main>
   )

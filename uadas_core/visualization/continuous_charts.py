@@ -285,7 +285,9 @@ class LineOptionBuilder(BaseOptionBuilder):
             # Named lines and a legend, as in the figure; no grid on the right axis, because two grids on
             # different scales would not line up (the left axis keeps the only one).
             first["name"] = y_column
-            option["legend"] = {}
+            # The Instrument theme puts the title (top 8) and the legend (top 0) both at the top-left, so a titled
+            # chart's legend goes on the row between the title and the plot (the theme's grid starts at 52).
+            option["legend"] = {"top": 28}
             option["yAxis"] = [
                 left_axis,
                 {
