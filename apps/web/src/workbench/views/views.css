@@ -196,6 +196,109 @@
   margin: 0.25rem 0.5rem;
 }
 
+/* ---- the Suggested shelf (chart intelligence CI.6) ------------------------------------------ */
+
+.suggested {
+  display: flex;
+  flex-direction: column;
+}
+
+.shelf-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.25rem;
+}
+
+.shelf-head .plot-title {
+  margin: 0;
+}
+
+.shelf-note {
+  margin: 0.25rem 0;
+}
+
+.shelf-list {
+  display: grid;
+  /* min(): one column at 320 px wide instead of a sideways scroll (1.4.10). */
+  grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr));
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shelf-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--border-default);
+  background: var(--surface-canvas);
+}
+
+.shelf-name {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: inherit;
+  font-weight: 400;
+}
+
+.shelf-name,
+.shelf-reason {
+  overflow-wrap: anywhere;
+}
+
+.shelf-reason {
+  flex: 1;
+  margin: 0;
+}
+
+/* A button whose label carries a column name grows with it instead of overflowing its 16 px row. */
+.button.shelf-wide {
+  height: auto;
+  min-height: var(--size-row);
+  overflow-wrap: anywhere;
+}
+
+.shelf-error {
+  color: var(--semantic-danger);
+}
+
+.shelf-scale {
+  margin: 0.25rem 0 0;
+}
+
+.shelf-terms summary {
+  cursor: pointer;
+}
+
+.shelf-terms dl {
+  margin: 0.25rem 0 0;
+}
+
+.shelf-term {
+  display: grid;
+  grid-template-columns: 1fr 6ch;
+  gap: 0.5rem;
+}
+
+.shelf-term dt,
+.shelf-term dd {
+  margin: 0;
+}
+
+.shelf-term dd {
+  text-align: end;
+}
+
+.shelf-add {
+  align-self: flex-start;
+}
+
 @media (forced-colors: active) {
   .bar-track {
     border: 1px solid CanvasText;

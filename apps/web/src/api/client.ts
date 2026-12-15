@@ -16,6 +16,10 @@ export type SummaryOut = Schemas['SummaryOut']
 export type ColumnSummary = Schemas['ColumnSummaryOut']
 export type PreviewOut = Schemas['PreviewOut']
 export type JobOut = Schemas['JobOut']
+export type RecommendationsOut = Schemas['RecommendationsOut']
+export type SuggestionOut = Schemas['SuggestionOut']
+export type ChartOut = Schemas['ChartOut']
+export type ChartRenderOut = Schemas['ChartRenderOut']
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 

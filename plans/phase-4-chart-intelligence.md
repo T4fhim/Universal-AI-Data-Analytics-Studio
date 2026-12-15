@@ -1,6 +1,6 @@
 # Phase 4 — Chart intelligence: automatic, per-dataset visualization selection
 
-**Status: DRAFT, all four §6 decisions answered (2026-10-28); CI.0 done (`plans/phase-4-ci0-findings.md`, §6 has the measurements); CI.1 (fingerprint), CI.2 (`ChartFit`), CI.3 (recommender v2), CI.4a (the render plan and the reduction it may use), CI.4b (the pyarrow executor, the `reduce_chart` job and its cache), CI.4c (the render serves the plan and the reduction) CI.8a (the ECharts foundation), CI.8b (line, area, dual axis and candlestick on ECharts) and CI.5a (gate 3, the column selection, the stored fingerprint read back) CI.5b (the stored set, its job, the ingest and stage triggers) and CI.5c (the routes) are built (§3.1, §3.3, §3.4, §3.6, §3.7 and §3.8, "As built"); CI.6 (the Suggested shelf) is next. Revised the same day: renderer order is ECharts (core), Plotly (second),
+**Status: DRAFT, all four §6 decisions answered (2026-10-28); CI.0 done (`plans/phase-4-ci0-findings.md`, §6 has the measurements); CI.1 (fingerprint), CI.2 (`ChartFit`), CI.3 (recommender v2), CI.4a (the render plan and the reduction it may use), CI.4b (the pyarrow executor, the `reduce_chart` job and its cache), CI.4c (the render serves the plan and the reduction) CI.8a (the ECharts foundation), CI.8b (line, area, dual axis and candlestick on ECharts) and CI.5a (gate 3, the column selection, the stored fingerprint read back) CI.5b (the stored set, its job, the ingest and stage triggers) and CI.5c (the routes) and CI.6 (the Suggested shelf) are built (§3.1, §3.3, §3.4, §3.6, §3.7, §3.8 and §5, "As built"); the remaining ECharts waves (CI.8c-8e) are next. Revised the same day: renderer order is ECharts (core), Plotly (second),
 D3 (third), as the user decided.** It extends Phase 4 step 7 (the Tier-1
 chart catalogue, complete) and is referenced from `plans/web-transition-glass-box-studio.md` as Phase 4.9.
 It is step 8 of `plans/phase-4-design-reference.md` §7; the design-language skill moved to step 9.
@@ -398,7 +398,7 @@ union `echarts | plotly`, matched exhaustively, and the fallback ladder), and a 
 - **Text alternative:** the canvas host is `role="img"` named with the label and the summary; the values are a native `<details>` data
   table built from the option (first 100 rows, a missing value read as "missing", a number's float noise removed). Known gaps, the same
   as the Plotly chart's: the legend click and the hover tooltip have no keyboard equivalent, the table's scroll region is always a tab
-  stop, and **axe has not run** (the CDN is blocked in this environment); CI.6 still owes that.
+  stop, and **axe has not run** (the CDN is blocked in this environment); CI.6 ran it (§5, "As built (CI.6)").
 - **Verification:** 11 Playwright tests (a golden of the themed fixture; one canvas; no merge when a chart is re-drawn with fewer
   series; the lazy load; both halves of the fallback ladder; the formatters and the reviver, for the right reason; a 300,000-point table)
   in the pinned container, with the 34 existing goldens untouched. Python: 45 option-contract tests, the registry rule, the theme parity.
@@ -550,6 +550,30 @@ distinct chart types in the top 5 whenever ≥3 valid exist.
 
 Each step is one milestone: complete and integrated, with its own verification, not a stub. The per-commit gate
 (`pytest` + `bandit`) and the single per-commit `code-reviewer` of RESOURCE_ORCHESTRATION §1.5 apply to every step.
+**As built (CI.6, 2026-12-15): the Suggested shelf.** `apps/web/src/workbench/views/SuggestedView.tsx` fills the Chart tab of the
+Visualize area (it was an empty hint), with hooks in `apps/web/src/api/queries.ts`. It reads the stored set (a `missing` set is
+started by POST), and while it is `pending` follows the job's event stream (`useJobEnd`, `.../jobs/{id}/events`: only `status` is
+read, the set is re-read once on the terminal event); a 10 s poll is only the fallback for a stream that cannot connect, and an
+error stops it. A drawn chart whose reduction is pending follows `reduction_job_id` the same way (a 15 s fallback poll: renders share
+the `render` budget with `/select`). Each card
+is text, not a thumbnail: the chart and its columns (a heading), the recommender's reason, and the score with its terms in words
+behind a closed `<details>` (the score is 0-10, each term 0-1; the web workbench has no expertise levels yet, so the disclosure is
+closed for everyone, as the desktop shell kept "how it was calculated" closed for most levels). A viewer gets no "Add chart" (accept
+needs the editor role), a refused accept is shown in the shelf, and the Add button is `aria-disabled` so focus stays on it. "Suggest for <column>" uses the selected column through `/select`;
+"Add chart" sends the suggestion back unchanged (`spec` = its `params`, the server runs gates 2 and 3) and draws the saved chart
+above the shelf through `ChartView`'s ladder (the render route's option, with its figure as the fallback). The column focus and
+the drawn chart live in the query cache under the tenant's scope (`useShelf`), not in the view, which unmounts when its tab is hidden.
+Two always-mounted polite status lines: where the shelf stands (derived) and the outcome of an action. Proved by `apps/web/e2e/suggested.spec.ts` in the pinned container
+against a mocked API (the Vite server runs without Django; each route's server side has its own tests): upload → pending → the
+stream ends → three cards → the terms disclosure → accept (the body asserted) → the ECharts canvas; the column focus and back; the
+chart and focus surviving a tab round-trip; a refused accept shown with focus kept; a viewer; a golden of the shelf
+(`suggested-shelf`); 57 Playwright tests in all, the 50 before untouched. Reviewed by react-reviewer, typescript-reviewer and
+a11y-architect; their findings are fixed except that the chrome's 2.5.8 item stays open (below). **axe ran** (`@axe-core/playwright` 4.14.1, pinned): no violation in the pane with every
+WCAG 2.0-2.2 A/AA rule, and none in the rest of the window except `target-size`, which flags the chrome's View trigger and Open
+file button: both carry decision 8's invisible 24 px `::after` hit area, which axe does not measure; 2.5.8 for the chrome stays
+the open item of `plans/phase-4-design-reference.md`. `pnpm check:bundle`: index.html now imports `ChartView`, ECharts stays
+lazy (initial load 136 KB gzip, the ECharts chunk 254 KB of 300).
+
 Ordering: CI.0 → (CI.1 ∥ CI.2 ∥ CI.8a) → (CI.3 ∥ CI.4) → CI.5 → CI.6; CI.8's port waves follow CI.8a and run alongside CI.3–CI.6, each gated by golden parity; CI.7 starts after CI.3; CI.9 last; CI.10 post-launch.
 
 | Step | Output | Verification gate | Resources |

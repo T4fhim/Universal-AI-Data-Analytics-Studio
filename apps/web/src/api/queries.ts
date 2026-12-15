@@ -4,10 +4,11 @@
 // must never answer for another tenant or another sort order. Datasets are immutable once
 // ingested (a cleaning step creates a *new* dataset), so summaries and preview pages never go
 // stale and are kept for good (`staleTime: Infinity`); only the dataset list is refetched.
-import { queryOptions, skipToken, useQueries, useQuery } from '@tanstack/react-query'
+import { useEffect } from 'react'
+import { queryOptions, skipToken, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { api, ApiError, unwrap } from './client'
-import type { DatasetOut, JobOut } from './client'
+import type { ChartRenderOut, DatasetOut, JobOut, RecommendationsOut, SuggestionOut } from './client'
 import { loadSession } from './auth'
 import type { AuthState } from './auth'
 
@@ -39,6 +40,11 @@ export const keys = {
   summary: (scope: Scope, datasetId: string) => ['summary', scope.orgId, scope.projectId, datasetId] as const,
   preview: (scope: Scope, datasetId: string, sort: Sort | null, page: number) =>
     ['preview', scope.orgId, scope.projectId, datasetId, sort?.column ?? null, sort?.descending ?? false, page] as const,
+  recommendations: (scope: Scope, datasetId: string) => ['recommendations', scope.orgId, scope.projectId, datasetId] as const,
+  focused: (scope: Scope, datasetId: string, column: string) =>
+    ['recommendations-for', scope.orgId, scope.projectId, datasetId, column] as const,
+  render: (scope: Scope, chartId: string) => ['render', scope.orgId, scope.projectId, chartId] as const,
+  shelf: (scope: Scope, datasetId: string) => ['shelf', scope.orgId, scope.projectId, datasetId] as const,
 }
 
 // Tenant data must not outlive the session it was fetched under: everything but the session
@@ -166,4 +172,137 @@ export async function waitForJob(scope: Scope, jobId: string, onProgress: (job: 
   }
 }
 
-export type { DatasetOut }
+// ---- suggested charts (chart intelligence CI.6) ------------------------------------------------------------
+//
+// The set is made by a job the server queues when the dataset is created; a dataset from before then answers
+// `missing`, and the first read asks for it (POST is idempotent: the job row is the cache). While the job runs
+// the set is `pending`: the shelf follows the job's event stream (`useJobEnd`) and reads the set again the
+// moment the job ends. The slow poll is only the fallback for a stream that cannot connect (a proxy that buffers
+// it, a stream cap reached), so a pending shelf never waits forever. A ready set never changes for a dataset
+// (datasets are immutable), so it is kept for good.
+const RECOMMEND_FALLBACK_POLL_MS = 10_000
+const REDUCTION_FALLBACK_POLL_MS = 15_000
+
+const datasetPath = (scope: Scope, datasetId: string) => ({ params: { path: { ...path(scope), dataset_id: datasetId } } })
+const RECOMMENDATIONS = '/api/organizations/{org_id}/projects/{project_id}/datasets/{dataset_id}/recommendations'
+
+async function fetchRecommendations(scope: Scope, datasetId: string): Promise<RecommendationsOut> {
+  const current = await unwrap(api.GET(RECOMMENDATIONS, datasetPath(scope, datasetId)))
+  return current.state === 'missing' ? unwrap(api.POST(RECOMMENDATIONS, datasetPath(scope, datasetId))) : current
+}
+
+export function useRecommendations(scope: Scope | null, datasetId: string | null) {
+  return useQuery({
+    queryKey: scope && datasetId ? keys.recommendations(scope, datasetId) : ['recommendations', null],
+    queryFn: scope && datasetId ? () => fetchRecommendations(scope, datasetId) : skipToken,
+    staleTime: (query) => (query.state.data?.state === 'ready' ? Infinity : 0),
+    refetchInterval: (query) => (query.state.data?.state === 'pending' && !query.state.error ? RECOMMEND_FALLBACK_POLL_MS : false),
+  })
+}
+
+const JOB_ENDED = new Set(['succeeded', 'failed', 'cancelled'])
+
+// Follows a job's event stream (`.../jobs/{id}/events`, closed fields only) and refetches `queryKey` once, when
+// the job reaches a terminal state. EventSource reconnects by itself (with Last-Event-ID; the server answers 204
+// once the terminal event was seen), and the stream is closed when the job ends or the caller stops following.
+// Only `status` is read from a frame; a frame that is not the expected JSON is ignored, never shown.
+export function useJobEnd(scope: Scope | null, jobId: string | null, queryKey: readonly unknown[]) {
+  const queryClient = useQueryClient()
+  const orgId = scope?.orgId
+  const projectId = scope?.projectId
+  const keyText = JSON.stringify(queryKey)
+  useEffect(() => {
+    if (!orgId || !projectId || !jobId) return
+    const url = `/api/organizations/${encodeURIComponent(orgId)}/projects/${encodeURIComponent(projectId)}/jobs/${encodeURIComponent(jobId)}/events`
+    const source = new EventSource(url) // same origin: the session cookie goes with it
+    source.addEventListener('job', (event) => {
+      let status: unknown
+      try {
+        status = (JSON.parse((event as MessageEvent<string>).data) as { status?: unknown }).status
+      } catch {
+        return
+      }
+      if (typeof status === 'string' && JOB_ENDED.has(status)) {
+        source.close()
+        void queryClient.invalidateQueries({ queryKey: JSON.parse(keyText) as unknown[], exact: true })
+      }
+    })
+    return () => source.close()
+  }, [orgId, projectId, jobId, keyText, queryClient])
+}
+
+// Suggestions that show one chosen column, ranked again by the server from the stored fingerprint.
+export function useFocusedSuggestions(scope: Scope | null, datasetId: string | null, column: string | null) {
+  return useQuery({
+    queryKey: scope && datasetId && column ? keys.focused(scope, datasetId, column) : ['recommendations-for', null],
+    queryFn:
+      scope && datasetId && column
+        ? () => unwrap(api.POST(`${RECOMMENDATIONS}/select`, { ...datasetPath(scope, datasetId), body: { columns: [column], limit: 8 } }))
+        : skipToken,
+    staleTime: Infinity,
+  })
+}
+
+// Saves a suggestion as a chart of the dataset. The server checks it against the dataset again (gates 2 and 3),
+// so a suggestion is sent as it came, never edited here.
+export function acceptSuggestion(scope: Scope, datasetId: string, suggestion: SuggestionOut, title: string) {
+  return unwrap(
+    api.POST(`${RECOMMENDATIONS}/accept`, {
+      ...datasetPath(scope, datasetId),
+      body: { chart_type: suggestion.chart_type, title, spec: suggestion.params },
+    }),
+  )
+}
+
+// A saved chart, drawn (a POST that only reads: the route is throttled with the other renders). While its exact
+// reduction is still being computed the figure is a sample; the caller follows `reduction_job_id` with
+// `useJobEnd` and the render is read again when that job ends. The slow poll is the fallback only: every render
+// spends the `render` budget that `/select` shares, so a stuck reduction must not drain it, and an error (a 429
+// from that budget) stops the poll until the user asks to draw again.
+export function useChartRender(scope: Scope | null, chartId: string | null) {
+  return useQuery({
+    queryKey: scope && chartId ? keys.render(scope, chartId) : ['render', null],
+    queryFn:
+      scope && chartId
+        ? () =>
+            unwrap(
+              api.POST('/api/organizations/{org_id}/projects/{project_id}/charts/{chart_id}/render', {
+                params: { path: { ...path(scope), chart_id: chartId } },
+              }),
+            )
+        : skipToken,
+    staleTime: (query) => (query.state.data?.reduction === 'pending' ? 0 : Infinity),
+    refetchInterval: (query) => (query.state.data?.reduction === 'pending' && !query.state.error ? REDUCTION_FALLBACK_POLL_MS : false),
+  })
+}
+
+// What the shelf remembers for a dataset: the column it is narrowed to and the chart it drew. Kept in the query
+// cache (under the tenant's scope, so sign-out drops it with the rest) rather than in the view, because the view
+// unmounts whenever its tab or pane is hidden, and an accept that answers after that must still land.
+export interface ShelfState {
+  focus: string | null
+  chart: { id: string; title: string } | null
+}
+
+const EMPTY_SHELF: ShelfState = { focus: null, chart: null }
+
+export function useShelf(scope: Scope | null, datasetId: string | null) {
+  const queryClient = useQueryClient()
+  const key = scope && datasetId ? keys.shelf(scope, datasetId) : null
+  const query = useQuery({
+    queryKey: key ?? ['shelf', null],
+    // Never resets: a refetch (the workbench's Retry invalidates every query) answers with what is stored.
+    queryFn: () => (key ? queryClient.getQueryData<ShelfState>(key) : undefined) ?? EMPTY_SHELF,
+    initialData: EMPTY_SHELF,
+    staleTime: Infinity,
+    gcTime: Infinity,
+    enabled: key !== null,
+  })
+  return { shelf: query.data, setShelf: (next: Partial<ShelfState>) => setShelfOf(queryClient, key, next) }
+}
+
+export function setShelfOf(queryClient: QueryClient, key: readonly unknown[] | null, next: Partial<ShelfState>) {
+  if (key) queryClient.setQueryData<ShelfState>(key, (prev) => ({ ...(prev ?? EMPTY_SHELF), ...next }))
+}
+
+export type { ChartRenderOut, DatasetOut, SuggestionOut }
