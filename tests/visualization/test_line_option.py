@@ -73,14 +73,39 @@ def test_values_are_plain_json_with_gaps_for_missing_and_non_finite() -> None:
     assert axis_values(pd.Series([True, False])) == (["True", "False"], "category")
 
 
-@pytest.mark.parametrize(
-    "spec",
-    [{"variant": "area"}, {"y2_column": "units"}],
-    ids=["area", "dual_axis"],
-)
-def test_the_variants_not_yet_ported_are_refused(spec: dict[str, str]) -> None:
-    with pytest.raises(ServiceError):
-        LineOptionBuilder.build_option(_frame(), "sales", x_column="step", **spec)
+def test_the_area_fills_and_dots_the_same_point_as_the_figure() -> None:
+    # The last row has no value, so the dot belongs on the row before it, in both renderers.
+    frame = _frame().assign(sales=[10.5, np.nan, 12.25, 11.0, np.nan])
+    option = LineOptionBuilder.build_option(
+        frame, "sales", x_column="step", variant="area"
+    )
+    validate_option(option)
+    figure = LineChart.build(frame, "sales", x_column="step", variant="area")
+    series = option["series"][0]
+    assert series["areaStyle"] == {} and series["clip"] is False
+    sizes = [p["symbolSize"] if isinstance(p, dict) else 0 for p in series["data"]]
+    assert sizes == list(figure.data[0].marker.size) == [0, 0, 0, 8, 0]
+    points = [p["value"] if isinstance(p, dict) else p for p in series["data"]]
+    assert points == _figure_points(figure)
+
+
+def test_the_dual_axis_line_draws_both_figure_traces_on_two_axes() -> None:
+    frame = _frame()
+    option = LineOptionBuilder.build_option(
+        frame, "sales", x_column="step", y2_column="units"
+    )
+    validate_option(option)
+    figure = LineChart.build(frame, "sales", x_column="step", y2_column="units")
+    first, second = option["series"]
+    assert first["data"] == _figure_points(figure)
+    assert second["data"] == [
+        [x, int(y)] for x, y in zip(figure.data[1].x, figure.data[1].y, strict=True)
+    ]
+    assert (first["name"], second["name"]) == ("sales", "units")
+    assert second["yAxisIndex"] == 1
+    assert [axis["name"] for axis in option["yAxis"]] == ["sales", "units"]
+    assert option["yAxis"][1]["splitLine"] == {"show": False}
+    assert option["title"]["text"] == figure.layout.title.text
 
 
 def test_the_builder_refuses_what_the_chart_refuses() -> None:

@@ -222,11 +222,15 @@ class LineChart(BaseChart):
 class LineOptionBuilder(BaseOptionBuilder):
     """The ECharts option of :class:`LineChart` (CI.8b), drawn from the same :func:`_shape_line`.
 
-    The plain line only, for now: the ``area`` variant and the dual-axis line (``y2_column``) are refused with a
-    :class:`~uadas_core.core.exceptions.ServiceError` until their own goldens pass, and the render then draws
-    their Plotly figure and says so in its plan. Every row is a point; unlike :meth:`LineChart.build` there is no
-    resampling, because a synchronous render never builds over more than ``render_max_rows`` rows (5,000, the
-    resampler's own threshold).
+    All three looks the figure has: the plain line, the ``area`` variant and the dual-axis line (``y2_column``).
+    Every row is a point; unlike :meth:`LineChart.build` there is no resampling, because a synchronous render
+    never builds over more than ``render_max_rows`` rows (5,000, the resampler's own threshold).
+
+    The area's end dot is a size on one data item, not a function: ``symbolSize`` cannot be a function in an
+    option that must be plain JSON, so every other point carries the series' size of 0, the same per-point idea
+    as :func:`_end_dot_sizes` (which picks the point). ``showAllSymbol`` stops ECharts thinning the symbols on a
+    crowded category axis, which could drop the one that matters; ``clip: False`` is Plotly's
+    ``cliponaxis=False``, so the dot at the plot's edge keeps its whole disc.
     """
 
     @classmethod
@@ -240,13 +244,32 @@ class LineOptionBuilder(BaseOptionBuilder):
         y2_column: str | None = None,
     ) -> dict[str, Any]:
         shape = _shape_line(dataframe, y_column, x_column, variant, y2_column)
-        if variant is not None or y2_column:
-            raise ServiceError(
-                "This line variant has no ECharts option yet; it is drawn by Plotly."
-            )
         xs, x_type = axis_values(shape.x)
-        ys = number_values(dataframe[y_column])
-        return {
+        points = [
+            [x, y] for x, y in zip(xs, number_values(dataframe[y_column]), strict=True)
+        ]
+        first: dict[str, Any] = {"type": "line", "showSymbol": False, "data": points}
+        if variant == "area":
+            sizes = _end_dot_sizes(dataframe[y_column])
+            first.update(
+                showSymbol=True,
+                showAllSymbol=True,
+                symbol="circle",
+                symbolSize=0,
+                clip=False,
+                areaStyle={},
+                data=[
+                    {"value": p, "symbolSize": s} if s else p
+                    for p, s in zip(points, sizes, strict=True)
+                ],
+            )
+        left_axis = {
+            "type": "value",
+            "name": y_column,
+            "nameLocation": "middle",
+            "nameGap": 45,
+        }
+        option: dict[str, Any] = {
             "title": {"text": title or shape.default_title},
             "tooltip": {"trigger": "axis"},
             "xAxis": {
@@ -255,20 +278,40 @@ class LineOptionBuilder(BaseOptionBuilder):
                 "nameLocation": "middle",
                 "nameGap": 30,
             },
-            "yAxis": {
-                "type": "value",
-                "name": y_column,
-                "nameLocation": "middle",
-                "nameGap": 45,
-            },
-            "series": [
+            "yAxis": left_axis,
+            "series": [first],
+        }
+        if y2_column:
+            # Named lines and a legend, as in the figure; no grid on the right axis, because two grids on
+            # different scales would not line up (the left axis keeps the only one).
+            first["name"] = y_column
+            option["legend"] = {}
+            option["yAxis"] = [
+                left_axis,
+                {
+                    "type": "value",
+                    "name": y2_column,
+                    "nameLocation": "middle",
+                    "nameGap": 45,
+                    "position": "right",
+                    "splitLine": {"show": False},
+                },
+            ]
+            option["series"].append(
                 {
                     "type": "line",
+                    "name": y2_column,
+                    "yAxisIndex": 1,
                     "showSymbol": False,
-                    "data": [[x, y] for x, y in zip(xs, ys, strict=True)],
+                    "data": [
+                        [x, y]
+                        for x, y in zip(
+                            xs, number_values(dataframe[y2_column]), strict=True
+                        )
+                    ],
                 }
-            ],
-        }
+            )
+        return option
 
 
 # The corner of a scatter where a point is best, for its Pareto frontier: upper_left is a low x with

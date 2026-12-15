@@ -413,8 +413,14 @@ shaping step `_shape_line` (validation, x, titles) is shared by `LineChart.build
 text on a `time` axis). The line's fit is `(echarts, plotly)`; its `area` and dual-axis variants are refused by the builder and
 so drawn by Plotly until their goldens pass. Siblings, not a `build_option` on every `BaseChart` (the bullet above predates
 CI.8a's choice). Proved by `tests/visualization/test_line_option.py` (the option draws exactly the figure's points) and
-`apps/api/tests/test_web_resources.py` (served; four faults fall back with nothing of the data in the log). **Still owed by 8b:**
-the ECharts golden of the line (Linux container), the gallery emitting options, then dual-axis, area and candlestick.
+`apps/api/tests/test_web_resources.py` (served; four faults fall back with nothing of the data in the log).
+
+**As built (CI.8b part 2, 2026-12-15): area and dual-axis options.** `LineOptionBuilder` now draws all three looks of the line.
+The area's end dot is a `symbolSize` on one data item (picked by the figure's own `_end_dot_sizes`), the series size 0, with
+`showAllSymbol` and `clip: false`; the dual axis is a `yAxis` pair, the right one without a split line, named series and a
+legend. Both proved point-for-point against the figure in `test_line_option.py`. Written without Docker, so no golden yet.
+**Still owed by 8b:** the ECharts goldens of the three line looks (Linux container; one batch), the gallery emitting options,
+then candlestick.
 
 ### 3.8 The validated spec: three gates
 
