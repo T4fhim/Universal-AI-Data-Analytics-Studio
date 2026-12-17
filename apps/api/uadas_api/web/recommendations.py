@@ -46,6 +46,7 @@ from uadas_api.web.charts import (
     _check_spec,
     _one,
 )
+from uadas_api.web.config import api_config
 from uadas_api.web.errors import ApiError, responses
 from uadas_api.web.scope import in_project, member, project_of, user_of
 from uadas_api.workspaces.models import (
@@ -88,6 +89,7 @@ class SetState(StrEnum):
         "unavailable"  # the job and its one retry failed, or it could not be queued
     )
     MISSING = "missing"  # never asked for (a dataset from before CI.5): POST starts it
+    DISABLED = "disabled"
 
 
 class SuggestionOut(Schema):
@@ -171,6 +173,11 @@ def _state(record: DatasetRecord, job: Job | None) -> RecommendationsOut:
     return RecommendationsOut(state=SetState.UNAVAILABLE, job_id=job.pk)
 
 
+def _require_enabled() -> None:
+    if not api_config().chart_suggestions:
+        raise ApiError(409, "Chart suggestions are turned off.")
+
+
 def _fingerprint(record: DatasetRecord) -> DataFingerprint:
     stored = recommend.current_set(record)
     if stored is None:
@@ -194,6 +201,8 @@ def recommendations_get(
     dataset_id: uuid.UUID,
 ) -> RecommendationsOut:
     _, _, record = _dataset(request, org_id, project_id, dataset_id, Role.VIEWER)
+    if not api_config().chart_suggestions:
+        return RecommendationsOut(state=SetState.DISABLED)
     return _state(record, recommend.find_job(record))
 
 
@@ -212,6 +221,8 @@ def recommendations_start(
     membership, project, record = _dataset(
         request, org_id, project_id, dataset_id, Role.VIEWER
     )
+    if not api_config().chart_suggestions:
+        return RecommendationsOut(state=SetState.DISABLED)
     if recommend.current_set(record) is not None:
         return _state(record, None)
     with transaction.atomic():
@@ -243,6 +254,7 @@ def recommendations_select(
     membership, _, record = _dataset(
         request, org_id, project_id, dataset_id, Role.VIEWER
     )
+    _require_enabled()
     throttle.enforce("render", user_of(membership).pk, membership.organization_id)
     fingerprint = _fingerprint(record)
     core_bridge.get_process_context()  # seeds the chart registry
@@ -270,6 +282,7 @@ def recommendations_accept(
     payload: AcceptIn,
 ) -> Status[ChartOut]:
     _, project, record = _dataset(request, org_id, project_id, dataset_id, Role.EDITOR)
+    _require_enabled()
     _check_spec(payload.chart_type, payload.spec)  # gate 2 (gate 1 is the schema)
     issue = check_spec_fit(
         payload.chart_type, payload.spec, _fingerprint(record)

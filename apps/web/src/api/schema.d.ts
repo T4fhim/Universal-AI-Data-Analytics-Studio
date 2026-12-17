@@ -1776,7 +1776,7 @@ export interface components {
          * @description Where a dataset's suggestions stand.
          * @enum {string}
          */
-        SetState: "ready" | "pending" | "unavailable" | "missing";
+        SetState: "ready" | "pending" | "unavailable" | "missing" | "disabled";
         /**
          * StageResultOut
          * @description What a finished stage run produced: its sections, and the derived dataset if it made one.

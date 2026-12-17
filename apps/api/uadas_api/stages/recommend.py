@@ -48,6 +48,7 @@ from uadas_api.stages.fingerprint import fingerprint_frame
 from uadas_api.storage import keys
 from uadas_api.storage.errors import InvalidKeyError
 from uadas_api.storage.store import get_store
+from uadas_api.web.config import api_config
 from uadas_api.workspaces.models import DatasetRecord, Project, RecommendationSet
 from uadas_core.analysis.fingerprint import FINGERPRINT_VERSION
 from uadas_core.visualization.chart_candidates import check_spec_fit
@@ -163,6 +164,8 @@ def request_recommendations(
     """
     if actor is None:  # the job's user was deleted: nobody to bill or to check
         return None
+    if not api_config().chart_suggestions:
+        return None
     scope = Job.objects.for_organization(project.organization_id).filter(
         kind=JobKind.RECOMMEND_CHARTS
     )
@@ -201,6 +204,8 @@ def request_recommendations(
 
 def run_recommendation(ctx: JobContext) -> Completion:
     """The worker body of a ``recommend_charts`` job. See the module docstring."""
+    if not api_config().chart_suggestions:
+        raise JobError(JobErrorCode.CONFLICT)
     org = keys.organization_id(ctx.organization.pk)
     try:
         params = _clean(ctx.params)

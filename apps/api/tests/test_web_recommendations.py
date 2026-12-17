@@ -87,6 +87,46 @@ def test_a_get_reports_missing_and_starts_nothing_then_a_viewer_starts_it(
 
 
 @pytest.mark.django_db
+def test_turned_off_nothing_is_queued_or_served(world: World, settings: Any) -> None:
+    _ready(world)
+    settings.UADAS_API = {"chart_suggestions": False}
+    queued = Job.objects.filter(kind=JobKind.RECOMMEND_CHARTS).count()
+    for answer in (
+        world.api("viewer").get(_url(world)),
+        world.api("viewer").post(_url(world)),
+    ):
+        assert answer.status_code == 200
+        assert (
+            answer.json()["state"] == "disabled" and answer.json()["suggestions"] == []
+        )
+    selected = world.api("viewer").post(_url(world, "/select"), {"columns": ["cost"]})
+    assert selected.status_code == 409
+    accepted = world.api("editor").post(
+        _url(world, "/accept"), {"chart_type": "line", "spec": {}}
+    )
+    assert accepted.status_code == 409
+    assert not ChartSpec.objects.exists()
+    assert (
+        recommend.request_recommendations(
+            project=world.project, actor=world.editor.user, record=world.dataset
+        )
+        is None
+    )
+    assert Job.objects.filter(kind=JobKind.RECOMMEND_CHARTS).count() == queued
+
+
+@pytest.mark.django_db
+def test_a_job_queued_before_turning_off_writes_no_set(
+    world: World, settings: Any
+) -> None:
+    job_id = world.api("viewer").post(_url(world)).json()["job_id"]
+    settings.UADAS_API = {"chart_suggestions": False}
+    execute_job(job_id)
+    assert Job.objects.get(pk=job_id).status == "failed"
+    assert not RecommendationSet.objects.exists()
+
+
+@pytest.mark.django_db
 def test_a_set_that_cannot_be_made_is_unavailable(world: World) -> None:
     def fail(ctx: Any) -> Any:
         raise JobError(JobErrorCode.OPERATION_FAILED)

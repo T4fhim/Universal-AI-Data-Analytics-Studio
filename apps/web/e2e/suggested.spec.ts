@@ -112,6 +112,7 @@ interface FakeOptions {
   role?: 'editor' | 'viewer'
   // The accept route's answer when it refuses: a status and the API's closed message.
   refuseAccept?: { status: number; message: string }
+  disabled?: boolean
 }
 
 async function fakeApi(page: Page, options: FakeOptions = {}): Promise<Calls> {
@@ -180,6 +181,7 @@ async function fakeApi(page: Page, options: FakeOptions = {}): Promise<Calls> {
     }
     if (pathname === `${dataset}/recommendations` && method === 'GET') {
       calls.recommendationReads += 1
+      if (options.disabled) return json(route, { state: 'disabled', suggestions: [], job_id: null, partial: false })
       if (calls.streams === 0) return json(route, { state: 'pending', suggestions: [], job_id: RECOMMEND_JOB, partial: false })
       return json(route, { state: 'ready', suggestions: SUGGESTIONS, job_id: RECOMMEND_JOB, fingerprint_hash: 'f'.repeat(64), partial: false })
     }
@@ -319,6 +321,16 @@ test('a refused accept is shown, and the button keeps focus', async ({ page }) =
   // The error line has a colour of its own: its contrast is checked here, where it is showing.
   const results = await new AxeBuilder({ page }).include('#pane-profile').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()
   expect(results.violations.map(({ id }) => id)).toEqual([])
+})
+
+test('turned off, the shelf says so and follows no job', async ({ page }) => {
+  const calls = await fakeApi(page, { disabled: true })
+  await uploadAndOpenVisualize(page)
+  const shelf = page.getByRole('region', { name: 'Suggested charts', exact: true })
+  await expect(shelf.getByText('Chart suggestions are turned off.')).toBeVisible()
+  await expect(shelf.getByRole('listitem')).toHaveCount(0)
+  await expect(shelf.getByRole('button')).toHaveCount(0)
+  expect(calls.streams).toBe(0)
 })
 
 test('a viewer sees the suggestions without the save button', async ({ page }) => {

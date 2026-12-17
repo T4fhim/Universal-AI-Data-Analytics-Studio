@@ -55,6 +55,7 @@ class ApiConfig:
     # stored and keeps the labelled sample. A finished job's outcome is cached on its row: changing this does
     # not redo reductions already refused or stored.
     reduce_max_groups: int = 100_000
+    chart_suggestions: bool = True
     # A stage job refuses a frame with more rows than this (it loads the frame into pandas).
     stage_max_rows: int = 2_000_000
     # A stage result stored on the job row (tables are capped by the renderers; figures here).

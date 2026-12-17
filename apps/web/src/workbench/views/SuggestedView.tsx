@@ -136,6 +136,7 @@ export function SuggestedView() {
     state = messageOf(recommendations.error)
     retryable = true
   } else if (!set || set.state === 'pending') state = 'Looking at the columns to suggest charts…'
+  else if (set.state === 'disabled') state = 'Chart suggestions are turned off.'
   else if (set.state === 'unavailable' || set.state === 'missing') state = 'Charts could not be suggested for this dataset.'
   else if (focus && focused.isError) state = messageOf(focused.error)
   else if (!list) state = `Ranking the charts for ${focus}…`

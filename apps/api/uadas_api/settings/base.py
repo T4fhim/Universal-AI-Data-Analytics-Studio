@@ -258,7 +258,9 @@ FILE_UPLOAD_HANDLERS: list[str] = [
 ]
 # Overrides for the API's page / preview / render / throttle limits (see uadas_api/web/config.py
 # for the keys and the defaults). Empty = the documented defaults.
-UADAS_API: dict[str, Any] = {}
+UADAS_API: dict[str, Any] = (
+    {} if get_bool("UADAS_CHART_SUGGESTIONS", True) else {"chart_suggestions": False}
+)
 
 # --- streaming (3.7) -----------------------------------------------------------------
 

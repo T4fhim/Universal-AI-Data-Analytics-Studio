@@ -2157,7 +2157,8 @@
           "ready",
           "pending",
           "unavailable",
-          "missing"
+          "missing",
+          "disabled"
         ],
         "title": "SetState",
         "type": "string"
