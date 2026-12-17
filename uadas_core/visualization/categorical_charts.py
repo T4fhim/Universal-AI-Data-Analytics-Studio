@@ -26,6 +26,7 @@ import plotly.graph_objects as go
 from uadas_core.core.exceptions import ServiceError
 from uadas_core.visualization.base_chart import BaseChart, validate_columns
 from uadas_core.visualization.base_option_builder import (
+    COLOR_AXIS,
     BaseOptionBuilder,
     fmt,
     number_values,
@@ -99,7 +100,7 @@ _GROUP_DECALS: tuple[dict[str, Any], ...] = (
     },
 )
 _DECAL_COLOR = "rgba(17, 17, 17, 0.85)"
-_HATCH_DECAL = {**_STRIPES, "rotation": -math.pi / 4, "color": "#707073"}
+_HATCH_DECAL = {**_STRIPES, "rotation": -math.pi / 4, "color": COLOR_AXIS}
 
 # The looks a pie chart can take. "donut" is a ring with the total written in the middle (the
 # Tier-1 V25 idiom); the hole is a share of the radius, wide enough for the total to sit inside.

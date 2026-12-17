@@ -25,10 +25,12 @@ from uadas_core.core.exceptions import ServiceError
 from uadas_core.core.logger import get_logger
 from uadas_core.visualization.advanced_charts import (
     BubbleChart,
+    BubbleOptionBuilder,
     CandlestickChart,
     CandlestickOptionBuilder,
     FunnelChart,
     HeatmapChart,
+    HeatmapOptionBuilder,
     KpiChart,
     RadarChart,
     TreemapChart,
@@ -56,8 +58,14 @@ from uadas_core.visualization.continuous_charts import (
     LineChart,
     LineOptionBuilder,
     ScatterChart,
+    ScatterOptionBuilder,
 )
-from uadas_core.visualization.distribution_charts import BoxPlotChart, HistogramChart
+from uadas_core.visualization.distribution_charts import (
+    BoxPlotChart,
+    BoxPlotOptionBuilder,
+    HistogramChart,
+    HistogramOptionBuilder,
+)
 
 _logger = get_logger(__name__)
 
@@ -437,7 +445,7 @@ def _register_builtins() -> None:
                 "scatter",
                 (ChartIntent.RELATIONSHIP,),
                 (Slot("x_column", _MEASURE), Slot("y_column", _MEASURE)),
-                _PLOTLY,
+                _ECHARTS_FIRST,
                 min_rows=8,
                 encoding=Encoding.POSITION,
                 variants=(
@@ -470,6 +478,7 @@ def _register_builtins() -> None:
                     ),
                 ),
             ),
+            option_builder=ScatterOptionBuilder,
         ),
     )
     register_chart(
@@ -482,10 +491,11 @@ def _register_builtins() -> None:
                 (ChartIntent.DISTRIBUTION,),
                 # Fewer than 5 distinct values is a bar chart of levels, not a distribution.
                 (Slot("column", _MEASURE, distinct=Bounds(5)),),
-                _PLOTLY,
+                _ECHARTS_FIRST,
                 min_rows=30,
                 encoding=Encoding.LENGTH,
             ),
+            option_builder=HistogramOptionBuilder,
         ),
     )
     register_chart(
@@ -498,7 +508,7 @@ def _register_builtins() -> None:
                 "box_plot",
                 (ChartIntent.DISTRIBUTION,),
                 (Slot("value_column", _MEASURE),),
-                _PLOTLY,
+                _ECHARTS_FIRST,
                 min_rows=10,
                 encoding=Encoding.POSITION,
                 variants=(
@@ -509,6 +519,7 @@ def _register_builtins() -> None:
                     ),
                 ),
             ),
+            option_builder=BoxPlotOptionBuilder,
         ),
     )
     register_chart(
@@ -530,7 +541,7 @@ def _register_builtins() -> None:
                     *_pivot_axes(Bounds(2, 40, 3, 20)),
                     Slot("value_column", _MEASURE, required=False),
                 ),
-                _PLOTLY,
+                _ECHARTS_FIRST,
                 min_rows=4,
                 encoding=Encoding.HUE,
                 variants=(
@@ -547,6 +558,7 @@ def _register_builtins() -> None:
                     ),
                 ),
             ),
+            option_builder=HeatmapOptionBuilder,
         ),
     )
     register_chart(
@@ -564,12 +576,13 @@ def _register_builtins() -> None:
                     Slot("size_column", _MEASURE, needs=frozenset({Need.NON_NEGATIVE})),
                     Slot("color_column", _LEVELS, required=False, distinct=_SERIES),
                 ),
-                _PLOTLY,
+                _ECHARTS_FIRST,
                 min_rows=8,
                 max_rows=500,
                 # x and y are positions; the size is an area, but it is the third value, not the main one.
                 encoding=Encoding.POSITION,
             ),
+            option_builder=BubbleOptionBuilder,
         ),
     )
     register_chart(

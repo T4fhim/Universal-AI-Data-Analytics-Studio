@@ -21,8 +21,11 @@ from __future__ import annotations
 
 import contextlib
 import html
+import math
+from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
@@ -34,8 +37,11 @@ from uadas_core.visualization.base_chart import (
     validate_columns,
 )
 from uadas_core.visualization.base_option_builder import (
+    COLOR_BACKGROUND,
+    DIVERGING,
     BaseOptionBuilder,
     axis_values,
+    fmt,
     number_values,
 )
 from uadas_core.visualization.categorical_charts import ordered_buckets
@@ -88,14 +94,26 @@ def _cap_axis(table: pd.DataFrame, limit: int) -> pd.DataFrame:
     return capped
 
 
-def _pivot_heatmap(
+@dataclass(frozen=True)
+class _HeatShape:
+    cells: np.ndarray
+    x_labels: list[str]
+    y_labels: list[str]
+    title: str
+    pivot: bool
+    variant: str | None
+    x_title: str | None
+    y_title: str | None
+
+
+def _pivot_shape(
     dataframe: pd.DataFrame,
     row_column: str,
     column_column: str,
     value_column: str | None,
     variant: str | None,
     title: str | None,
-) -> go.Figure:
+) -> _HeatShape:
     """A matrix of ``row_column`` by ``column_column``: each cell the sum of ``value_column``
     over its rows, or the row count.
 
@@ -122,18 +140,99 @@ def _pivot_heatmap(
         ).reindex(index=rows, columns=columns)
     )
     table = _cap_axis(_cap_axis(table, _MAX_MATRIX).T, _MAX_MATRIX).T
+    return _HeatShape(
+        cells=table.to_numpy(dtype=float),
+        x_labels=[str(c) for c in table.columns],
+        y_labels=[str(r) for r in table.index],
+        title=title or f"{value_column or 'Count'} by {row_column} and {column_column}",
+        pivot=True,
+        variant=variant,
+        x_title=column_column,
+        y_title=row_column,
+    )
 
-    cells = table.to_numpy(dtype=float)
+
+def _shape_heatmap(
+    dataframe: pd.DataFrame,
+    method: str = "pearson",
+    title: str | None = None,
+    row_column: str | None = None,
+    column_column: str | None = None,
+    value_column: str | None = None,
+    variant: str | None = None,
+) -> _HeatShape:
+    if variant is not None and variant not in _HEATMAP_VARIANTS:
+        raise ServiceError(
+            f"variant {variant!r} is not one of {list(_HEATMAP_VARIANTS)}."
+        )
+    if row_column or column_column or value_column:
+        if not (row_column and column_column):
+            raise ServiceError(
+                "A pivot heatmap needs both row_column and column_column."
+            )
+        if row_column == column_column:
+            raise ServiceError(
+                f"row_column must differ from column_column; both are '{row_column}'."
+            )
+        validate_columns(
+            dataframe,
+            row_column,
+            column_column,
+            *([value_column] if value_column else []),
+        )
+        if value_column:
+            _require_numeric(dataframe, value_column)
+        return _pivot_shape(
+            dataframe, row_column, column_column, value_column, variant, title
+        )
+    if variant is not None:
+        raise ServiceError(
+            f"variant {variant!r} applies to a pivot heatmap; give row_column and "
+            f"column_column."
+        )
+    matrix = compute_correlation(dataframe, method=method).matrix
+    return _HeatShape(
+        cells=matrix.to_numpy(dtype=float),
+        x_labels=[str(c) for c in matrix.columns],
+        y_labels=[str(c) for c in matrix.index],
+        title=title or f"Correlation Heatmap ({method})",
+        pivot=False,
+        variant=None,
+        x_title=None,
+        y_title=None,
+    )
+
+
+def _whole(cells: np.ndarray) -> bool:
+    finite = cells[~pd.isna(cells)]
+    return bool((finite == finite.round()).all())
+
+
+def _heatmap_figure(shape: _HeatShape) -> go.Figure:
+    cells = shape.cells
+    if not shape.pivot:
+        fig = go.Figure(
+            data=go.Heatmap(
+                z=cells,
+                x=shape.x_labels,
+                y=shape.y_labels,
+                colorscale="RdBu",
+                zmid=0,
+                text=np.round(cells, 2),
+                texttemplate="%{text}",
+            )
+        )
+        fig.update_layout(title=shape.title)
+        return fig
     heat = go.Heatmap(
         z=cells,
-        x=[str(c) for c in table.columns],
-        y=[str(r) for r in table.index],
+        x=shape.x_labels,
+        y=shape.y_labels,
         colorscale="Blues",
         hoverongaps=False,
     )
-    if variant == "numbers":
-        finite = cells[~pd.isna(cells)]
-        whole = bool((finite == finite.round()).all())
+    if shape.variant == "numbers":
+        whole = _whole(cells)
         heat.update(
             text=[
                 [
@@ -144,13 +243,13 @@ def _pivot_heatmap(
             ],
             texttemplate="%{text}",
         )
-    elif variant == "grid":
+    elif shape.variant == "grid":
         heat.update(xgap=_GRID_CELL_GAP, ygap=_GRID_CELL_GAP)
     fig = go.Figure(data=heat)
     fig.update_layout(
-        title=title or f"{value_column or 'Count'} by {row_column} and {column_column}",
-        xaxis_title=column_column,
-        yaxis_title=row_column,
+        title=shape.title,
+        xaxis_title=shape.x_title,
+        yaxis_title=shape.y_title,
         yaxis_autorange="reversed",
     )
     return fig
@@ -197,51 +296,126 @@ class HeatmapChart(BaseChart):
                 same column), or ``variant`` is not one of :data:`_HEATMAP_VARIANTS` or is
                 given without a pivot matrix.
         """
-        if variant is not None and variant not in _HEATMAP_VARIANTS:
-            raise ServiceError(
-                f"variant {variant!r} is not one of {list(_HEATMAP_VARIANTS)}."
-            )
-        if row_column or column_column or value_column:
-            if not (row_column and column_column):
-                raise ServiceError(
-                    "A pivot heatmap needs both row_column and column_column."
-                )
-            if row_column == column_column:
-                raise ServiceError(
-                    f"row_column must differ from column_column; both are '{row_column}'."
-                )
-            validate_columns(
+        return _heatmap_figure(
+            _shape_heatmap(
                 dataframe,
+                method,
+                title,
                 row_column,
                 column_column,
-                *([value_column] if value_column else []),
-            )
-            if value_column:
-                _require_numeric(dataframe, value_column)
-            return _pivot_heatmap(
-                dataframe, row_column, column_column, value_column, variant, title
-            )
-        if variant is not None:
-            raise ServiceError(
-                f"variant {variant!r} applies to a pivot heatmap; give row_column and "
-                f"column_column."
-            )
-        result = compute_correlation(dataframe, method=method)
-        matrix = result.matrix
-
-        fig = go.Figure(
-            data=go.Heatmap(
-                z=matrix.values,
-                x=[str(c) for c in matrix.columns],
-                y=[str(c) for c in matrix.index],
-                colorscale="RdBu",
-                zmid=0,
-                text=matrix.round(2).values,
-                texttemplate="%{text}",
+                value_column,
+                variant,
             )
         )
-        fig.update_layout(title=title or f"Correlation Heatmap ({method})")
-        return fig
+
+
+class HeatmapOptionBuilder(BaseOptionBuilder):
+    @classmethod
+    def build_option(
+        cls,
+        dataframe: pd.DataFrame,
+        method: str = "pearson",
+        title: str | None = None,
+        row_column: str | None = None,
+        column_column: str | None = None,
+        value_column: str | None = None,
+        variant: str | None = None,
+    ) -> dict[str, Any]:
+        shape = _shape_heatmap(
+            dataframe, method, title, row_column, column_column, value_column, variant
+        )
+        cells = shape.cells
+        data = [
+            [column, row, float(cells[row, column])]
+            for row in range(cells.shape[0])
+            for column in range(cells.shape[1])
+            if np.isfinite(cells[row, column])
+        ]
+        x_axis: dict[str, Any] = {"type": "category", "data": shape.x_labels}
+        y_axis: dict[str, Any] = {"type": "category", "data": shape.y_labels}
+        series: dict[str, Any] = {"type": "heatmap", "data": data}
+        finite = cells[np.isfinite(cells)]
+        scale: dict[str, Any] = {
+            "type": "continuous",
+            "min": float(finite.min()) if finite.size else 0.0,
+            "max": float(finite.max()) if finite.size else 1.0,
+            "right": 0,
+            "top": "middle",
+        }
+        if shape.pivot:
+            x_axis.update(name=shape.x_title, nameLocation="middle", nameGap=30)
+            y_axis.update(
+                name=shape.y_title, nameLocation="middle", nameGap=60, inverse=True
+            )
+            if shape.variant == "numbers":
+                series["label"] = {
+                    "show": True,
+                    "formatter": fmt("thousands" if _whole(cells) else "fixed2"),
+                }
+            elif shape.variant == "grid":
+                series["itemStyle"] = {
+                    "borderWidth": _GRID_CELL_GAP,
+                    "borderColor": COLOR_BACKGROUND,
+                }
+        else:
+            scale.update(min=-1.0, max=1.0, inRange={"color": list(DIVERGING)})
+            series["label"] = {"show": True, "formatter": fmt("fixed2")}
+        return {
+            "title": {"text": shape.title},
+            "tooltip": {"trigger": "item"},
+            "grid": {"right": 80, "left": 100 if shape.pivot else 80},
+            "xAxis": x_axis,
+            "yAxis": y_axis,
+            "visualMap": scale,
+            "series": [series],
+        }
+
+
+@dataclass(frozen=True)
+class _BubbleShape:
+    dataframe: pd.DataFrame
+    sizeref: float
+    title: str
+
+
+_BUBBLE_MIN = 4.0
+_BUBBLE_LARGE = 10_000
+
+
+def _shape_bubble(
+    dataframe: pd.DataFrame,
+    x_column: str,
+    y_column: str,
+    size_column: str,
+    color_column: str | None,
+    title: str | None,
+) -> _BubbleShape:
+    columns_to_check = [x_column, y_column, size_column] + (
+        [color_column] if color_column else []
+    )
+    validate_columns(dataframe, *columns_to_check)
+    _require_numeric(dataframe, x_column)
+    _require_numeric(dataframe, y_column)
+    _require_numeric(dataframe, size_column)
+
+    if (dataframe[size_column] < 0).any():
+        raise ServiceError(
+            f"size_column '{size_column}' contains negative values; "
+            f"marker size cannot be negative."
+        )
+
+    # Plotly sizes markers by diameter in pixels — scaled here so
+    # the largest bubble is a fixed, reasonable size regardless of
+    # size_column's actual units, rather than raw values that
+    # could render as either invisible or off-screen depending on
+    # the column's scale.
+    max_value = dataframe[size_column].max()
+    sizeref = (2.0 * max_value / (40.0**2)) if max_value > 0 else 1.0
+    return _BubbleShape(
+        dataframe=dataframe,
+        sizeref=float(sizeref),
+        title=title or f"{y_column} vs {x_column} (sized by {size_column})",
+    )
 
 
 class BubbleChart(BaseChart):
@@ -274,29 +448,10 @@ class BubbleChart(BaseChart):
                 ``y_column``/``size_column`` are not numeric, or
                 ``size_column`` contains negative values.
         """
-        columns_to_check = [x_column, y_column, size_column] + (
-            [color_column] if color_column else []
+        shape = _shape_bubble(
+            dataframe, x_column, y_column, size_column, color_column, title
         )
-        validate_columns(dataframe, *columns_to_check)
-        _require_numeric(dataframe, x_column)
-        _require_numeric(dataframe, y_column)
-        _require_numeric(dataframe, size_column)
-
-        if (dataframe[size_column] < 0).any():
-            raise ServiceError(
-                f"size_column '{size_column}' contains negative values; "
-                f"marker size cannot be negative."
-            )
-
-        # Plotly sizes markers by diameter in pixels — scaled here so
-        # the largest bubble is a fixed, reasonable size regardless of
-        # size_column's actual units, rather than raw values that
-        # could render as either invisible or off-screen depending on
-        # the column's scale.
-        max_value = dataframe[size_column].max()
-        sizeref = (2.0 * max_value / (40.0**2)) if max_value > 0 else 1.0
-
-        marker: dict = {"sizemode": "area", "sizeref": sizeref, "sizemin": 4}
+        marker: dict = {"sizemode": "area", "sizeref": shape.sizeref, "sizemin": 4}
         fig = go.Figure()
         if color_column and not pd.api.types.is_numeric_dtype(dataframe[color_column]):
             # A text column cannot colour one trace (Plotly raises): one trace per category, all
@@ -325,11 +480,107 @@ class BubbleChart(BaseChart):
                 )
             )
         fig.update_layout(
-            title=title or f"{y_column} vs {x_column} (sized by {size_column})",
+            title=shape.title,
             xaxis_title=x_column,
             yaxis_title=y_column,
         )
         return fig
+
+
+def _bubble_diameter(value: float | None, sizeref: float) -> float:
+    if value is None or value <= 0:
+        return _BUBBLE_MIN
+    return max(_BUBBLE_MIN, 2 * math.sqrt(value / (2 * sizeref)))
+
+
+class BubbleOptionBuilder(BaseOptionBuilder):
+    @classmethod
+    def build_option(
+        cls,
+        dataframe: pd.DataFrame,
+        x_column: str,
+        y_column: str,
+        size_column: str,
+        color_column: str | None = None,
+        title: str | None = None,
+    ) -> dict[str, Any]:
+        shape = _shape_bubble(
+            dataframe, x_column, y_column, size_column, color_column, title
+        )
+        numeric_color = bool(color_column) and pd.api.types.is_numeric_dtype(
+            dataframe[color_column]
+        )
+        dimensions = [x_column, y_column, size_column]
+        if numeric_color and color_column:
+            dimensions.append(color_column)
+
+        def items(frame: pd.DataFrame) -> list[dict[str, Any]]:
+            columns: list[list[Any]] = [
+                number_values(frame[x_column]),
+                number_values(frame[y_column]),
+                number_values(frame[size_column]),
+            ]
+            if numeric_color and color_column:
+                columns.append(number_values(frame[color_column]))
+            return [
+                {
+                    "value": list(row),
+                    "symbolSize": round(_bubble_diameter(row[2], shape.sizeref), 2),
+                }
+                for row in zip(*columns, strict=True)
+            ]
+
+        def bubbles(frame: pd.DataFrame) -> dict[str, Any]:
+            return {
+                "type": "scatter",
+                "large": True,
+                "largeThreshold": _BUBBLE_LARGE,
+                "dimensions": dimensions,
+                "data": items(frame),
+            }
+
+        series: list[dict[str, Any]] = []
+        if color_column and not numeric_color:
+            for label, group in category_groups(dataframe, color_column):
+                series.append({**bubbles(group), "name": label})
+        else:
+            series.append(bubbles(dataframe))
+        option: dict[str, Any] = {
+            "title": {"text": shape.title},
+            "tooltip": {"trigger": "item"},
+            "xAxis": {
+                "type": "value",
+                "name": x_column,
+                "nameLocation": "middle",
+                "nameGap": 30,
+                "scale": True,
+            },
+            "yAxis": {
+                "type": "value",
+                "name": y_column,
+                "nameLocation": "middle",
+                "nameGap": 45,
+                "scale": True,
+            },
+            "series": series,
+        }
+        if len(series) > 1:
+            option["legend"] = {"top": 28}
+        if numeric_color and color_column:
+            finite = pd.to_numeric(dataframe[color_column], errors="coerce")
+            finite = finite[np.isfinite(finite)]
+            if not finite.empty:
+                option["visualMap"] = {
+                    "type": "continuous",
+                    "dimension": 3,
+                    "min": float(finite.min()),
+                    "max": float(finite.max()),
+                    "seriesIndex": 0,
+                    "right": 0,
+                    "top": "middle",
+                }
+                option["grid"] = {"right": 80}
+        return option
 
 
 class TreemapChart(BaseChart):

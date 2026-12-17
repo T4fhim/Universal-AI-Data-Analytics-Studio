@@ -59,7 +59,8 @@ test.describe('ECharts options', () => {
       await open(page, name)
       const chart = page.getByRole('region', { name: `${name}, ECharts`, exact: true }).locator('figure.chart-echarts')
       // One canvas: an instance left over from StrictMode's first mount would draw a second one.
-      await expect(chart.locator('canvas')).toHaveCount(1)
+      await expect(chart.locator('.chart-host > div:has(> canvas)')).toHaveCount(1)
+      await expect(chart.locator('canvas').first()).toBeVisible()
       await page.evaluate(() => document.fonts.ready)
       await page.mouse.move(0, 0)
       await expect(chart.locator('.chart-host')).toHaveScreenshot(`${name}.echarts.png`)

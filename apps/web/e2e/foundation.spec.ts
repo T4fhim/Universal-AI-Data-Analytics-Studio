@@ -183,13 +183,14 @@ test.describe('ECharts client boundary', () => {
 
   test('the text alternative of a 300,000-point scatter is capped, not lost, and a gap reads as missing', async ({ page }) => {
     await page.goto('/charts.html?only=reference')
-    const facts = await inPage<{ rows: number; total: number; headers: string[]; summary: string; gap: string[] }>(
+    const facts = await inPage<{ rows: number; total: number; headers: string[]; summary: string; gap: string[]; bubble: string[][] }>(
       page,
       `import('/src/charts/optionData.ts').then((m) => {
         const data = Array.from({ length: 300000 }, (_, i) => [i, i * 2])
         const big = m.describeOption({ series: [{ type: 'scatter', large: true, data }] })
         const gap = m.describeOption({ xAxis: { data: ['a', 'b'] }, series: [{ type: 'line', data: [0.1 + 0.2, null] }] })
-        return { rows: big.table.rows.length, total: big.table.total, headers: big.table.headers, summary: big.summary, gap: gap.table.rows.map((r) => r[1]) }
+        const bubble = m.describeOption({ series: [{ type: 'scatter', dimensions: ['x', 'y', 'size'], data: [{ value: [1, 2, 3], symbolSize: 9 }] }] })
+        return { rows: big.table.rows.length, total: big.table.total, headers: big.table.headers, summary: big.summary, gap: gap.table.rows.map((r) => r[1]), bubble: bubble.table.rows }
       })`,
     )
     expect(facts).toEqual({
@@ -199,6 +200,7 @@ test.describe('ECharts client boundary', () => {
       summary: 'scatter chart with 1 series',
       // 0.1 + 0.2 reads as 0.3, and a null is the empty string the table renders as "missing".
       gap: ['0.3', ''],
+      bubble: [['1', '2', '3']],
     })
   })
 })

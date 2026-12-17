@@ -28,6 +28,7 @@ from uadas_core.visualization.base_chart import (
     validate_columns,
 )
 from uadas_core.visualization.base_option_builder import (
+    COLOR_TEXT,
     BaseOptionBuilder,
     axis_values,
     number_values,
@@ -344,6 +345,41 @@ def _pareto_frontier(x: pd.Series, y: pd.Series, corner: str) -> pd.DataFrame:
     return ordered.iloc[keep].sort_values("x", kind="stable")
 
 
+def _scatter_inputs(
+    dataframe: pd.DataFrame,
+    x_column: str,
+    y_column: str,
+    color_column: str | None,
+    label_column: str | None,
+    frontier: str | None,
+    pin: str | None,
+) -> tuple[pd.DataFrame, pd.Series | None]:
+    columns_to_check = (
+        [x_column, y_column]
+        + ([color_column] if color_column else [])
+        + ([label_column] if label_column else [])
+    )
+    validate_columns(dataframe, *columns_to_check)
+    _require_numeric(dataframe, x_column)
+    _require_numeric(dataframe, y_column)
+    if frontier is not None and frontier not in _FRONTIERS:
+        raise ServiceError(f"frontier {frontier!r} is not one of {list(_FRONTIERS)}.")
+    if pin is not None and not label_column:
+        raise ServiceError("pin needs label_column: give label_column too.")
+    if pin == "":
+        # A missing label is read as "", so an empty pin would ring every unlabelled row.
+        raise ServiceError("pin must be a label, not an empty value.")
+    # A frame with a repeated index (rows joined from several tables) would make a label
+    # lookup by index return extra rows: work on a fresh 0..n-1 index.
+    dataframe = dataframe.reset_index(drop=True)
+    labels = (
+        dataframe[label_column].astype("string").fillna("") if label_column else None
+    )
+    if pin is not None and labels is not None and pin not in set(labels):
+        raise ServiceError(f"pin '{pin}' is not one of the values of '{label_column}'.")
+    return dataframe, labels
+
+
 class ScatterChart(BaseChart):
     """A scatter plot of one numeric column against another."""
 
@@ -384,35 +420,9 @@ class ScatterChart(BaseChart):
                 :data:`_FRONTIERS`, or ``pin`` is given without ``label_column`` or is not one
                 of its values.
         """
-        columns_to_check = (
-            [x_column, y_column]
-            + ([color_column] if color_column else [])
-            + ([label_column] if label_column else [])
+        dataframe, labels = _scatter_inputs(
+            dataframe, x_column, y_column, color_column, label_column, frontier, pin
         )
-        validate_columns(dataframe, *columns_to_check)
-        _require_numeric(dataframe, x_column)
-        _require_numeric(dataframe, y_column)
-        if frontier is not None and frontier not in _FRONTIERS:
-            raise ServiceError(
-                f"frontier {frontier!r} is not one of {list(_FRONTIERS)}."
-            )
-        if pin is not None and not label_column:
-            raise ServiceError("pin needs label_column: give label_column too.")
-        if pin == "":
-            # A missing label is read as "", so an empty pin would ring every unlabelled row.
-            raise ServiceError("pin must be a label, not an empty value.")
-        # A frame with a repeated index (rows joined from several tables) would make a label
-        # lookup by index return extra rows: work on a fresh 0..n-1 index.
-        dataframe = dataframe.reset_index(drop=True)
-        labels = (
-            dataframe[label_column].astype("string").fillna("")
-            if label_column
-            else None
-        )
-        if pin is not None and labels is not None and pin not in set(labels):
-            raise ServiceError(
-                f"pin '{pin}' is not one of the values of '{label_column}'."
-            )
 
         def text_of(rows: pd.Index) -> dict:
             return {"text": list(labels.loc[rows])} if labels is not None else {}
@@ -483,3 +493,146 @@ class ScatterChart(BaseChart):
         # return _maybe_resample(fig, len(dataframe))
 
         return fig
+
+
+def _value_axis(name: str, gap: int) -> dict[str, Any]:
+    return {
+        "type": "value",
+        "name": name,
+        "nameLocation": "middle",
+        "nameGap": gap,
+        "scale": True,
+    }
+
+
+def _continuous_scale(values: pd.Series, dimension: int) -> dict[str, Any] | None:
+    finite = pd.to_numeric(values, errors="coerce")
+    finite = finite[finite.notna() & (finite.abs() != float("inf"))]
+    if finite.empty:
+        return None
+    return {
+        "type": "continuous",
+        "dimension": dimension,
+        "min": float(finite.min()),
+        "max": float(finite.max()),
+        "seriesIndex": 0,
+        "right": 0,
+        "top": "middle",
+    }
+
+
+class ScatterOptionBuilder(BaseOptionBuilder):
+    @classmethod
+    def build_option(
+        cls,
+        dataframe: pd.DataFrame,
+        x_column: str,
+        y_column: str,
+        color_column: str | None = None,
+        title: str | None = None,
+        label_column: str | None = None,
+        frontier: str | None = None,
+        pin: str | None = None,
+    ) -> dict[str, Any]:
+        dataframe, labels = _scatter_inputs(
+            dataframe, x_column, y_column, color_column, label_column, frontier, pin
+        )
+        numeric_color = bool(color_column) and pd.api.types.is_numeric_dtype(
+            dataframe[color_column]
+        )
+        dimensions = [x_column, y_column]
+        if labels is not None and label_column:
+            dimensions.append(label_column)
+        if numeric_color and color_column:
+            dimensions.append(color_column)
+
+        def rows(frame: pd.DataFrame) -> list[list[Any]]:
+            columns: list[list[Any]] = [
+                number_values(frame[x_column]),
+                number_values(frame[y_column]),
+            ]
+            if labels is not None:
+                columns.append(list(labels.loc[frame.index]))
+            if numeric_color and color_column:
+                columns.append(number_values(frame[color_column]))
+            return [list(row) for row in zip(*columns, strict=True)]
+
+        series: list[dict[str, Any]] = []
+        if color_column and not numeric_color:
+            for label, group in category_groups(dataframe, color_column):
+                series.append(
+                    {
+                        "type": "scatter",
+                        "large": True,
+                        "name": label,
+                        "dimensions": dimensions,
+                        "data": rows(group),
+                    }
+                )
+        else:
+            points: dict[str, Any] = {
+                "type": "scatter",
+                "large": True,
+                "dimensions": dimensions,
+                "data": rows(dataframe),
+            }
+            if frontier or pin is not None:
+                points["name"] = "Points"
+            series.append(points)
+        if frontier:
+            line = _pareto_frontier(dataframe[x_column], dataframe[y_column], frontier)
+            series.append(
+                {
+                    "type": "line",
+                    "name": "Pareto frontier",
+                    "showSymbol": False,
+                    "lineStyle": {"type": "dashed"},
+                    "data": [
+                        [x, y]
+                        for x, y in zip(
+                            number_values(line["x"]),
+                            number_values(line["y"]),
+                            strict=True,
+                        )
+                    ],
+                }
+            )
+        legend = [s["name"] for s in series if "name" in s]
+        if pin is not None and labels is not None:
+            pinned = dataframe[labels == pin]
+            series.append(
+                {
+                    "type": "line",
+                    "name": f"Pinned: {pin}",
+                    "symbol": "emptyCircle",
+                    "symbolSize": 12,
+                    "showAllSymbol": True,
+                    "clip": False,
+                    "lineStyle": {"width": 0},
+                    "itemStyle": {"color": COLOR_TEXT, "borderWidth": 2},
+                    "label": {"show": True, "position": "top", "formatter": "{b}"},
+                    "data": [
+                        {"name": pin, "value": [x, y]}
+                        for x, y in zip(
+                            number_values(pinned[x_column]),
+                            number_values(pinned[y_column]),
+                            strict=True,
+                        )
+                    ],
+                }
+            )
+        option: dict[str, Any] = {
+            "title": {"text": title or f"{y_column} vs {x_column}"},
+            "tooltip": {"trigger": "item"},
+            "xAxis": _value_axis(x_column, 30),
+            "yAxis": _value_axis(y_column, 45),
+            "series": series,
+        }
+        if legend:
+            option["legend"] = {"top": 28, "data": legend}
+        if numeric_color and color_column:
+            scale = _continuous_scale(dataframe[color_column], len(dimensions) - 1)
+            if scale is not None:
+                option["visualMap"] = scale
+                option["grid"] = {"right": 80}
+        return option

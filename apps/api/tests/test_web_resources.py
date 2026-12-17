@@ -324,7 +324,7 @@ def test_chart_render_builds_the_figure_from_a_bounded_sample(
     )
 
     assert body["plan"] == {
-        "renderer": "plotly",
+        "renderer": "echarts",
         "strategy": "as_is",
         "reason": "within_limit",
     }
@@ -365,9 +365,16 @@ def test_a_ported_chart_serves_its_echarts_option_with_the_figure_as_fallback(
     assert body["figure"]["layout"]["title"]["text"] == "Value by id"
 
     # A chart still on Plotly says so and serves no option.
-    scatter = world.api("editor").post(f"{world.base()}/charts", _chart(world))
+    waterfall = world.api("editor").post(
+        f"{world.base()}/charts",
+        _chart(
+            world,
+            chart_type="waterfall",
+            spec={"category_column": "id", "value_column": "value"},
+        ),
+    )
     plotly = world.api("viewer").post(
-        f"{world.base()}/charts/{scatter.json()['id']}/render"
+        f"{world.base()}/charts/{waterfall.json()['id']}/render"
     )
     assert plotly.json()["option"] is None
     assert plotly.json()["plan"]["renderer"] == "plotly"

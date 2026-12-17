@@ -35,6 +35,7 @@ type Dict = Record<string, unknown>
 const isDict = (value: unknown): value is Dict => value !== null && typeof value === 'object' && !Array.isArray(value)
 const asList = (value: unknown): unknown[] => (Array.isArray(value) ? value : isDict(value) ? [value] : [])
 const isNamed = (item: unknown): boolean => isDict(item) && 'name' in item
+const unwrap = (item: unknown): unknown => (isDict(item) && Array.isArray(item.value) ? item.value : item)
 
 function text(value: unknown): string {
   if (typeof value === 'number') {
@@ -102,12 +103,12 @@ function tableOf(root: Dict, series: Dict[], categories: string[], axisName: str
   }
 
   // Scatter, candlestick, box plot: each item is an array of numbers.
-  if (head.every((item) => Array.isArray(item))) {
+  if (head.every((item) => Array.isArray(unwrap(item)))) {
     let width = 0
-    for (const item of head) width = Math.max(width, (item as unknown[]).length)
+    for (const item of head) width = Math.max(width, (unwrap(item) as unknown[]).length)
     const headers = valueHeaders(first, width, categories.length > 0)
     if (categories.length > 0) {
-      const rows = head.map((item, row) => [categories[row] ?? String(row + 1), ...(item as unknown[]).map(text)])
+      const rows = head.map((item, row) => [categories[row] ?? String(row + 1), ...(unwrap(item) as unknown[]).map(text)])
       return capped([axisName || 'Category', ...headers], rows, items.length)
     }
     // No category axis: coordinates. With several series each row says which one it belongs to.
@@ -117,7 +118,8 @@ function tableOf(root: Dict, series: Dict[], categories: string[], axisName: str
     series.forEach((s, index) => {
       const data = asList(s.data)
       total += data.length
-      for (const item of data.slice(0, Math.max(0, MAX_TABLE_ROWS - rows.length))) {
+      for (const raw of data.slice(0, Math.max(0, MAX_TABLE_ROWS - rows.length))) {
+        const item = unwrap(raw)
         const cells = Array.isArray(item) ? item.map(text) : [text(item)]
         rows.push(several ? [seriesName(s, index), ...cells] : cells)
       }

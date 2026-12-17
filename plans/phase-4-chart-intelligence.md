@@ -1,6 +1,6 @@
 # Phase 4 — Chart intelligence: automatic, per-dataset visualization selection
 
-**Status: DRAFT, all four §6 decisions answered (2026-10-28); CI.0 done (`plans/phase-4-ci0-findings.md`, §6 has the measurements); CI.1 (fingerprint), CI.2 (`ChartFit`), CI.3 (recommender v2), CI.4a (the render plan and the reduction it may use), CI.4b (the pyarrow executor, the `reduce_chart` job and its cache), CI.4c (the render serves the plan and the reduction) CI.8a (the ECharts foundation), CI.8b (line, area, dual axis and candlestick on ECharts) and CI.5a (gate 3, the column selection, the stored fingerprint read back) CI.5b (the stored set, its job, the ingest and stage triggers) and CI.5c (the routes) and CI.6 (the Suggested shelf) and CI.8c (bar and pie on ECharts) are built (§3.1, §3.3, §3.4, §3.6, §3.7, §3.8 and §5, "As built"); the remaining ECharts waves (CI.8d-8e) are next. Revised the same day: renderer order is ECharts (core), Plotly (second),
+**Status: DRAFT, all four §6 decisions answered (2026-10-28); CI.0 done (`plans/phase-4-ci0-findings.md`, §6 has the measurements); CI.1 (fingerprint), CI.2 (`ChartFit`), CI.3 (recommender v2), CI.4a (the render plan and the reduction it may use), CI.4b (the pyarrow executor, the `reduce_chart` job and its cache), CI.4c (the render serves the plan and the reduction) CI.8a (the ECharts foundation), CI.8b (line, area, dual axis and candlestick on ECharts) and CI.5a (gate 3, the column selection, the stored fingerprint read back) CI.5b (the stored set, its job, the ingest and stage triggers) and CI.5c (the routes) and CI.6 (the Suggested shelf) and CI.8c (bar and pie on ECharts) and CI.8d (scatter, bubble, heatmap, histogram and box plot on ECharts) are built (§3.1, §3.3, §3.4, §3.6, §3.7, §3.8 and §5, "As built"); the last ECharts wave (CI.8e) is next. Revised the same day: renderer order is ECharts (core), Plotly (second),
 D3 (third), as the user decided.** It extends Phase 4 step 7 (the Tier-1
 chart catalogue, complete) and is referenced from `plans/web-transition-glass-box-studio.md` as Phase 4.9.
 It is step 8 of `plans/phase-4-design-reference.md` §7; the design-language skill moved to step 9.
@@ -438,12 +438,24 @@ draw every look of both charts: plain, stacked, stacked with an incomplete bucke
 grid. Each chart's Plotly figure and option come from one shaping step (`_shape_bar` / `_shape_pie`, frozen `_BarShape` /
 `_PieShape`), and the gallery's Plotly figures came out byte-identical after the refactor. The grouped bars' fill patterns and
 the incomplete bucket's hatch are ECharts decals, which draw only with `aria.decal.show`, so `validate_option` now allows that
-flag when every series sets its own `itemStyle.decal` (a plain one sets `"none"`); the CI.0 trap (a default decal on a series
+flag when every series sets its own `itemStyle.decal` (a plain one sets `{"symbol": "none"}`: ECharts 6.1 crashes on the string `"none"`); the CI.0 trap (a default decal on a series
 that set none) stays refused. The donut's total and the grid's panel labels are extra `title` entries, so `charts_render`
 now puts a chart's own title in the first entry when `title` is a list. The incomplete hatch colour (`#707073`, the axis line
-token) and the decal ink are fixed in the core, not read from the theme. Known gap: the Absolute|Percentage and Linear|Log chips
+token, now `COLOR_AXIS`) and the decal ink are fixed in the core, not read from the theme. Known gap: the Absolute|Percentage and Linear|Log chips
 are Plotly skin controls, so a stacked bar drawn by ECharts has none yet. Proved by `tests/visualization/test_bar_pie_option.py`
 (every bar, slice and panel against the figure, the decal rule) and an API test of a titled donut.
+
+**As built (CI.8d, 2026-12-17): scatter, bubble, heatmap, histogram and box plot on ECharts.** Each has a sibling builder
+fed by the same shaping step as its figure (`_scatter_inputs`, `_shape_bubble`, `_shape_heatmap`, `_shape_histogram`,
+`_shape_box`). The histogram and box plot are now computed in the core for both renderers (`np.histogram` with `"auto"` bins,
+capped at 200, and an overflow-safe range; Tukey 1.5 x IQR whiskers), so their Plotly figures are a `go.Bar` and a precomputed
+`go.Box` and their two Plotly goldens changed. Scatter and bubble series set `large: true`; a bubble's `symbolSize` is the
+diameter Plotly's area `sizeref` gives. The correlation heatmap uses the diverging scale, a pivot heatmap the theme's
+sequential one. Colours the options set themselves (`COLOR_TEXT`, `COLOR_SERIES`, `COLOR_AXIS`, `COLOR_BACKGROUND`,
+`DIVERGING` in `base_option_builder.py`; not `TOKEN_*`, which bandit reads as passwords) are checked against both generated
+themes by a test. The client data table unwraps `{value: [...]}` items (bubbles). The ECharts golden's one-instance check now
+counts canvas containers, since a heatmap with a visual map draws three canvases in one instance. Known gap: a visual map
+shows no min/max text yet. Proved by `tests/visualization/test_distribution_relationship_option.py`.
 
 ### 3.8 The validated spec: three gates
 

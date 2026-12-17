@@ -64,6 +64,12 @@ MAX_STRING_LENGTH = 2_000
 # JavaScript holds integers exactly only up to 2**53, and ``json.dumps`` fails past 4,300 digits.
 MAX_INT = 2**53
 
+COLOR_TEXT = "#e5e6e7"
+COLOR_SERIES = "#2376b0"
+COLOR_AXIS = "#707073"
+COLOR_BACKGROUND = "#262626"
+DIVERGING = ["#1b4563", "#262626", "#814b1b"]
+
 # ECharts keys whose *string* value navigates: ``title.link`` is opened with ``window.open(link, '_self')``,
 # which runs a ``javascript:`` URL. (``axisPointer.link`` is a list of objects and is not a URL.)
 _NAVIGATION_KEYS = frozenset({"link", "sublink", "target", "subtarget"})
