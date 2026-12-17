@@ -101,3 +101,82 @@
   margin: 0;
   color: var(--text-muted);
 }
+
+.kpi-card {
+  display: grid;
+  align-content: start;
+  gap: 0.125rem;
+  padding: 0.75rem 1rem 0.5rem;
+  background: var(--surface-well);
+  color: var(--text-primary);
+}
+
+.kpi-title,
+.kpi-label,
+.kpi-value,
+.kpi-delta {
+  margin: 0;
+}
+
+.kpi-title {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
+.kpi-label {
+  color: var(--text-secondary);
+}
+
+.kpi-value {
+  font-size: 2.25rem;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.kpi-delta {
+  font-size: 1.125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.kpi-delta[data-direction='up'] {
+  color: var(--mark-green);
+}
+
+.kpi-delta[data-direction='down'] {
+  color: var(--region-red);
+}
+
+.kpi-delta[data-direction='flat'] {
+  color: var(--text-muted);
+}
+
+.kpi-mini {
+  width: 100%;
+  height: 4rem;
+  margin-top: 0.5rem;
+  overflow: visible;
+}
+
+.kpi-line,
+.kpi-stem {
+  fill: none;
+  stroke: var(--series-1);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.kpi-dot,
+.kpi-head {
+  stroke: var(--series-1);
+  stroke-width: 7;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.kpi-bar:not([fill]) {
+  fill: var(--series-1);
+}
+
+.kpi-dash {
+  fill: var(--series-1);
+}

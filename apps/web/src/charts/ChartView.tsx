@@ -6,8 +6,8 @@
 // other name does not compile and, from untyped JSON, is refused by the API's schema before it reaches here.
 // `payload.option` must keep its identity between renders (a query result does): the view remembers *which*
 // option failed, so a new option gets a fresh attempt and the same one does not retry forever. `d3` joins when
-// the first chart neither library draws is scheduled (CI.10); the HTML `component` renderer joins with the KPI
-// port (CI.8e). Nothing is built for either before then.
+// the first chart neither library draws is scheduled (CI.10); the HTML `component` renderer draws the KPI card
+// (CI.8e) from props the reviver never sees, checked by `parseKpi`; props it refuses take the same fallback.
 //
 // The ladder: ECharts is the core renderer and Plotly the second. If ECharts cannot draw (its chunk did not
 // load, or the option is one the reviver refuses) and the payload carries the Plotly figure of the *same*
@@ -23,6 +23,8 @@
 import { useState } from 'react'
 import type { ReactElement } from 'react'
 import { ChartDataTable, EChartsChart } from './EChartsChart.tsx'
+import { KpiCard } from './KpiCard.tsx'
+import { parseKpi } from './kpiProps.ts'
 import { describeOption } from './optionData.ts'
 import { PlotlyChart } from './PlotlyChart.tsx'
 import type { Figure } from './skin.ts'
@@ -31,6 +33,7 @@ import './charts.css'
 export type ChartPayload =
   | { renderer: 'echarts'; option: unknown; fallback?: Figure }
   | { renderer: 'plotly'; figure: Figure }
+  | { renderer: 'component'; option: unknown; fallback?: Figure }
 
 // The closed set of renderers, derived from the payload so the two cannot differ.
 export type RendererName = ChartPayload['renderer']
@@ -53,6 +56,20 @@ export function ChartView({ payload, label, height, controls = false }: ChartVie
 
   if (payload.renderer === 'plotly') {
     return <PlotlyChart figure={payload.figure} skin label={label} controls={controls} height={height} />
+  }
+
+  if (payload.renderer === 'component') {
+    const card = parseKpi(payload.option)
+    if (card) return <KpiCard card={card} label={label} height={height} />
+    return (
+      <>
+        {payload.fallback && <PlotlyChart figure={payload.fallback} skin label={label} controls={controls} height={height} />}
+        <p className="chart-note">{payload.fallback ? FALLBACK_NOTE : FAILURE_NOTE}</p>
+        <p role="status" className="visually-hidden">
+          {payload.fallback ? FALLBACK_NOTE : FAILURE_NOTE}
+        </p>
+      </>
+    )
   }
 
   const failed = failedFor !== null && failedFor.option === payload.option

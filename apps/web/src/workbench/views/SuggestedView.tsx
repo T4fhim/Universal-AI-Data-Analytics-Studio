@@ -67,6 +67,7 @@ function payloadOf(render: ChartRenderOut): ChartPayload | null {
   if (!Array.isArray(render.figure.data)) return null
   const figure = render.figure as unknown as Figure
   if (render.plan.renderer === 'echarts' && render.option) return { renderer: 'echarts', option: render.option, fallback: figure }
+  if (render.plan.renderer === 'component' && render.option) return { renderer: 'component', option: render.option, fallback: figure }
   return { renderer: 'plotly', figure }
 }
 

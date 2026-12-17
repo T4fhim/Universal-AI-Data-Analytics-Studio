@@ -1,6 +1,6 @@
 # Phase 4 — Chart intelligence: automatic, per-dataset visualization selection
 
-**Status: DRAFT, all four §6 decisions answered (2026-10-28); CI.0 done (`plans/phase-4-ci0-findings.md`, §6 has the measurements); CI.1 (fingerprint), CI.2 (`ChartFit`), CI.3 (recommender v2), CI.4a (the render plan and the reduction it may use), CI.4b (the pyarrow executor, the `reduce_chart` job and its cache), CI.4c (the render serves the plan and the reduction) CI.8a (the ECharts foundation), CI.8b (line, area, dual axis and candlestick on ECharts) and CI.5a (gate 3, the column selection, the stored fingerprint read back) CI.5b (the stored set, its job, the ingest and stage triggers) and CI.5c (the routes) and CI.6 (the Suggested shelf) and CI.8c (bar and pie on ECharts) and CI.8d (scatter, bubble, heatmap, histogram and box plot on ECharts) and CI.8e part a (treemap, radar, waterfall and funnel on ECharts) are built (§3.1, §3.3, §3.4, §3.6, §3.7, §3.8 and §5, "As built"); CI.8e part b (the KPI card on the `component` renderer) is next. Revised the same day: renderer order is ECharts (core), Plotly (second),
+**Status: DRAFT, all four §6 decisions answered (2026-10-28); CI.0 done (`plans/phase-4-ci0-findings.md`, §6 has the measurements); CI.1 (fingerprint), CI.2 (`ChartFit`), CI.3 (recommender v2), CI.4a (the render plan and the reduction it may use), CI.4b (the pyarrow executor, the `reduce_chart` job and its cache), CI.4c (the render serves the plan and the reduction) CI.8a (the ECharts foundation), CI.8b (line, area, dual axis and candlestick on ECharts) and CI.5a (gate 3, the column selection, the stored fingerprint read back) CI.5b (the stored set, its job, the ingest and stage triggers) and CI.5c (the routes) and CI.6 (the Suggested shelf) and CI.8c (bar and pie on ECharts) and CI.8d (scatter, bubble, heatmap, histogram and box plot on ECharts) and CI.8e (treemap, radar, waterfall and funnel on ECharts; the KPI card on the `component` renderer) are built (§3.1, §3.3, §3.4, §3.6, §3.7, §3.8 and §5, "As built"); every registered chart now has a core renderer ahead of Plotly; CI.7 (AI) and CI.10 (D3) follow launch. Revised the same day: renderer order is ECharts (core), Plotly (second),
 D3 (third), as the user decided.** It extends Phase 4 step 7 (the Tier-1
 chart catalogue, complete) and is referenced from `plans/web-transition-glass-box-studio.md` as Phase 4.9.
 It is step 8 of `plans/phase-4-design-reference.md` §7; the design-language skill moved to step 9.
@@ -469,6 +469,17 @@ row order (`sort: "none"`) and labels each stage `"{b}  {c}"`. The client table 
 paths. Known gaps: no waterfall connector lines; the funnel is ECharts' trapezoid, not Plotly's centred bars. A golden whose
 change is under the 0.2 % pixel threshold is not rewritten by `--update-snapshots`: delete it first. KPI stays on Plotly until
 part b. Proved by `tests/visualization/test_hierarchy_flow_option.py` and the `foundation.spec.ts` table shapes.
+
+**As built (CI.8e part b, 2026-12-17): the KPI card on the `component` renderer.** `Renderer.COMPONENT` joins the closed set;
+the KPI's fit is `(component, plotly)`. Its builder, `KpiCardBuilder`, fills the same `option_builder` slot and returns plain
+props (`kind`, `title`, `label`, `period`, `value`, `previous`, `decimals`, `variant`, `points` as `[label, value|null]`)
+from `_shape_kpi`, the shaping the figure also uses, and `charts_render` serves them in the same `option` field, checked by
+the same `validate_option` and size bound: the API contract changed only by the new enum value. `register_chart` refuses a fit
+listing both builder renderers. The client parses the props closed-world (`kpiProps.ts` `parseKpi`; anything else falls back
+to the figure with the fixed note) and draws `KpiCard.tsx`: the number and its arrowed delta as text (direction spoken, not
+colour alone), an SVG mini chart (line with an end dot, bars, a dash pattern, lollipop) labelled with its span, and the data
+table. Proved by `tests/visualization/test_kpi_card.py`, an API render test, a refusal e2e and four `<name>.component.png`
+goldens. CI.8 is complete.
 
 ### 3.8 The validated spec: three gates
 

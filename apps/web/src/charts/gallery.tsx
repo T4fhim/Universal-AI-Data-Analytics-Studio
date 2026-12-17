@@ -22,6 +22,7 @@ import type { Figure } from './skin.ts'
 const charts = figures.charts as unknown as Record<string, Figure>
 // The ECharts option of each chart ported to the core renderer (CI.8b), from the real option builders.
 const options = figures.options as unknown as Record<string, unknown>
+const components = figures.components as unknown as Record<string, unknown>
 const reference = figures.references.stacked as unknown as Figure
 
 function Box({ title, children }: { title: string; children: React.ReactNode }) {
@@ -59,6 +60,18 @@ function EChartsBox({ name }: { name: string }) {
   )
   return (
     <Box title={`${name}, ECharts`}>
+      <ChartView payload={payload} label={name} />
+    </Box>
+  )
+}
+
+function ComponentBox({ name }: { name: string }) {
+  const payload = useMemo<ChartPayload>(
+    () => ({ renderer: 'component', option: components[name], fallback: charts[name] }),
+    [name],
+  )
+  return (
+    <Box title={`${name}, component`}>
       <ChartView payload={payload} label={name} />
     </Box>
   )
@@ -113,6 +126,7 @@ export function Gallery() {
           <Fragment key={name}>
             <Pair name={name} figure={charts[name]} />
             {name in options && <EChartsBox name={name} />}
+            {name in components && <ComponentBox name={name} />}
           </Fragment>
         ))}
     </main>

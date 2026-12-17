@@ -31,6 +31,7 @@ sys.path.insert(0, str(ROOT))
 
 from uadas_core.visualization import chart_registry
 from uadas_core.visualization.base_option_builder import validate_option
+from uadas_core.visualization.chart_fit import Renderer
 
 OUT = ROOT / "apps" / "web" / "src" / "charts" / "gallery-figures.json"
 
@@ -351,7 +352,7 @@ VARIANTS: dict[str, tuple[str, str, dict[str, Any]]] = {
 }
 
 
-def build_options() -> dict[str, Any]:
+def build_options(renderer: Renderer = Renderer.ECHARTS) -> dict[str, Any]:
     """The ECharts option of every draw whose chart has an option builder (CI.8b), from the same tables and specs.
 
     Checked with ``validate_option`` here, as ``charts_render`` checks it, so the gallery cannot show an option
@@ -363,8 +364,11 @@ def build_options() -> dict[str, Any]:
     draws = {name: (name, *SPECS[name]) for name in SPECS} | VARIANTS
     for name in sorted(draws):
         chart_name, table, kwargs = draws[name]
-        builder = chart_registry.get_chart(chart_name).option_builder
-        if builder is None:
+        registration = chart_registry.get_chart(chart_name)
+        builder = registration.option_builder
+        if builder is None or registration.fit is None:
+            continue
+        if registration.fit.renderers[0] is not renderer:
             continue
         option = builder.build_option(tables[table].copy(), **kwargs)
         validate_option(option)
@@ -425,6 +429,7 @@ def render() -> str:
     document = {
         "charts": build_figures(),
         "options": build_options(),
+        "components": build_options(Renderer.COMPONENT),
         "references": {"stacked": json.loads(reference_stacked().to_json())},
     }
     return json.dumps(document, indent=1, sort_keys=True) + "\n"

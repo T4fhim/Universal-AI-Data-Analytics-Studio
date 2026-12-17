@@ -29,7 +29,7 @@ from uadas_core.visualization.base_option_builder import (
     fmt,
     validate_option,
 )
-from uadas_core.visualization.categorical_charts import BarChart
+from uadas_core.visualization.categorical_charts import BarChart, BarOptionBuilder
 from uadas_core.visualization.chart_fit import ChartFit, ChartIntent, Renderer, Slot
 from uadas_core.visualization.chart_registry import (
     ChartRegistration,
@@ -197,6 +197,19 @@ def _fit(*renderers: Renderer) -> ChartFit:
     )
 
 
+def test_a_fit_cannot_list_both_echarts_and_the_component_renderer() -> None:
+    with pytest.raises(ServiceError, match="both"):
+        register_chart(
+            "echarts_probe",
+            ChartRegistration(
+                BarChart,
+                ("category_column",),
+                fit=_fit(Renderer.ECHARTS, Renderer.COMPONENT),
+                option_builder=BarOptionBuilder,
+            ),
+        )
+
+
 def test_a_fit_listing_echarts_needs_an_option_builder_and_the_reverse() -> None:
     with pytest.raises(ServiceError, match="no option_builder"):
         register_chart(
@@ -245,8 +258,8 @@ def test_a_ported_chart_registers_and_its_builder_is_reachable() -> None:
         unregister_chart("echarts_probe")
 
 
-def test_a_chart_without_a_port_has_no_builder_and_an_unknown_one_is_an_error() -> None:
-    assert option_builder_for("kpi") is None
+def test_every_builtin_is_ported_and_an_unknown_one_is_an_error() -> None:
+    assert all(option_builder_for(name) is not None for name in list_charts())
     with pytest.raises(ServiceError):
         option_builder_for("not_a_chart")
 
@@ -254,7 +267,9 @@ def test_a_chart_without_a_port_has_no_builder_and_an_unknown_one_is_an_error() 
 def test_every_builtin_lists_echarts_exactly_when_it_has_an_option_builder() -> None:
     for name, registration in list_charts().items():
         assert registration.fit is not None
-        listed = Renderer.ECHARTS in registration.fit.renderers
+        listed = bool(
+            {Renderer.ECHARTS, Renderer.COMPONENT} & set(registration.fit.renderers)
+        )
         assert listed == (registration.option_builder is not None), name
 
 

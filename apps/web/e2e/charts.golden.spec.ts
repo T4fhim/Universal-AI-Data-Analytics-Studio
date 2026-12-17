@@ -12,6 +12,7 @@ import type { Locator, Page } from '@playwright/test'
 interface GalleryFigures {
   charts: Record<string, unknown>
   options: Record<string, unknown>
+  components: Record<string, unknown>
   references: Record<string, unknown>
 }
 
@@ -64,6 +65,20 @@ test.describe('ECharts options', () => {
       await page.evaluate(() => document.fonts.ready)
       await page.mouse.move(0, 0)
       await expect(chart.locator('.chart-host')).toHaveScreenshot(`${name}.echarts.png`)
+    })
+  }
+})
+
+// The component goldens (CI.8e): the KPI card, drawn as HTML and SVG by ChartView's `component` branch.
+test.describe('Component cards', () => {
+  for (const name of Object.keys(figures.components).sort()) {
+    test(name, async ({ page }) => {
+      await open(page, name)
+      const card = page.getByRole('region', { name: `${name}, component`, exact: true }).locator('figure.chart-kpi')
+      await expect(card.locator('.kpi-value')).toBeVisible()
+      await expect(card.getByRole('img')).toHaveCount(1)
+      await page.evaluate(() => document.fonts.ready)
+      await expect(card.locator('.kpi-card')).toHaveScreenshot(`${name}.component.png`)
     })
   }
 })

@@ -59,7 +59,7 @@ class Renderer(StrEnum):
 
     ECHARTS = "echarts"
     PLOTLY = "plotly"
-    # (The ``component`` renderer of plan section 3.7 joins when the first chart lists it: CI.8e's KPI.)
+    COMPONENT = "component"
 
 
 class Encoding(StrEnum):

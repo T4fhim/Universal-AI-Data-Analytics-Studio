@@ -103,8 +103,8 @@ class ChartOut(Schema):
 class RenderPlanOut(Schema):
     """The plan the render followed (``uadas_core.visualization.render_plan``): computed per call, never stored.
 
-    ``renderer`` is the renderer the response is for, not only the chart's preference: ``echarts`` exactly when
-    ``option`` is served (CI.8b). A chart whose fit prefers ECharts is answered ``plotly`` when its builder refuses
+    ``renderer`` is the renderer the response is for, not only the chart's preference: ``echarts`` or ``component``
+    exactly when ``option`` is served (CI.8b, CI.8e). A chart whose fit prefers ECharts is answered ``plotly`` when its builder refuses
     the spec (a variant not ported yet), or the option fails :func:`validate_option` or is too large.
     """
 
@@ -121,8 +121,8 @@ class ChartRenderOut(Schema):
     ``reduction_job_id``, is running and the figure is the first-rows sample meanwhile) or ``unavailable`` (the
     sample stays, for the closed ``reduction_reason``). All three are ``null`` for any other strategy.
 
-    ``option`` is the ECharts option of the same data (CI.8b), present exactly when ``plan.renderer`` is
-    ``echarts``; ``figure`` is always present, the Plotly drawing and the client's fallback when ECharts fails.
+    ``option`` is the ECharts option of the same data (CI.8b), or the props of the ``component`` renderer's card
+    (CI.8e), present exactly when ``plan.renderer`` is one of those two; ``figure`` is always present, the Plotly drawing and the client's fallback when ECharts fails.
     """
 
     figure: dict[str, Any]
@@ -360,11 +360,11 @@ def charts_render(
     if len(encoded) > cfg.render_max_figure_bytes:
         raise ApiError(422, "The chart is too large to render.")
     option = None
-    if plan.renderer is Renderer.ECHARTS:
+    if plan.renderer in (Renderer.ECHARTS, Renderer.COMPONENT):
         option = _option(
             registration, frame, spec, chart.title, cfg.render_max_figure_bytes
         )
-    renderer = Renderer.ECHARTS if option is not None else Renderer.PLOTLY
+    renderer = plan.renderer if option is not None else Renderer.PLOTLY
     return ChartRenderOut(
         figure=json.loads(encoded),
         option=option,

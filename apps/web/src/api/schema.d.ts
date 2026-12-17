@@ -979,8 +979,8 @@ export interface components {
          *     ``reduction_job_id``, is running and the figure is the first-rows sample meanwhile) or ``unavailable`` (the
          *     sample stays, for the closed ``reduction_reason``). All three are ``null`` for any other strategy.
          *
-         *     ``option`` is the ECharts option of the same data (CI.8b), present exactly when ``plan.renderer`` is
-         *     ``echarts``; ``figure`` is always present, the Plotly drawing and the client's fallback when ECharts fails.
+         *     ``option`` is the ECharts option of the same data (CI.8b), or the props of the ``component`` renderer's card
+         *     (CI.8e), present exactly when ``plan.renderer`` is one of those two; ``figure`` is always present, the Plotly drawing and the client's fallback when ECharts fails.
          */
         ChartRenderOut: {
             /** Figure */
@@ -1652,8 +1652,8 @@ export interface components {
          * RenderPlanOut
          * @description The plan the render followed (``uadas_core.visualization.render_plan``): computed per call, never stored.
          *
-         *     ``renderer`` is the renderer the response is for, not only the chart's preference: ``echarts`` exactly when
-         *     ``option`` is served (CI.8b). A chart whose fit prefers ECharts is answered ``plotly`` when its builder refuses
+         *     ``renderer`` is the renderer the response is for, not only the chart's preference: ``echarts`` or ``component``
+         *     exactly when ``option`` is served (CI.8b, CI.8e). A chart whose fit prefers ECharts is answered ``plotly`` when its builder refuses
          *     the spec (a variant not ported yet), or the option fails :func:`validate_option` or is too large.
          */
         RenderPlanOut: {
@@ -1668,7 +1668,7 @@ export interface components {
          *     ``d3`` is reserved for the first chart neither library draws (CI.10) and is not a member yet.
          * @enum {string}
          */
-        Renderer: "echarts" | "plotly";
+        Renderer: "echarts" | "plotly" | "component";
         /** ReportAcceptedOut */
         ReportAcceptedOut: {
             /**

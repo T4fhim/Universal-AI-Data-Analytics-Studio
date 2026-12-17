@@ -1249,6 +1249,44 @@ _KPI_VARIANTS = ("line", "bars", "lollipop", "dashes")
 _LOLLIPOP_HEAD = 6
 
 
+@dataclass(frozen=True)
+class _KpiShape:
+    dataframe: pd.DataFrame
+    series: pd.Series
+    latest: float
+    previous: float | None
+    whole: bool
+    look: str
+
+
+def _shape_kpi(
+    dataframe: pd.DataFrame,
+    value_column: str,
+    x_column: str | None,
+    variant: str | None,
+) -> _KpiShape:
+    validate_columns(dataframe, value_column, *([x_column] if x_column else []))
+    _require_numeric(dataframe, value_column)
+    if variant is not None and variant not in _KPI_VARIANTS:
+        raise ServiceError(f"variant {variant!r} is not one of {list(_KPI_VARIANTS)}.")
+    if x_column:
+        # "Latest" means latest by period, not last in the file: put the rows in x order
+        # (stable, so equal periods keep their order; a missing period has no place).
+        dataframe = dataframe.dropna(subset=[x_column])
+        # Mixed types have no natural order: keep the row order.
+        with contextlib.suppress(TypeError):
+            dataframe = dataframe.sort_values(x_column, kind="stable")
+    series = dataframe[value_column]
+    known = series.dropna()
+    if known.empty:
+        raise ServiceError(f"Column '{value_column}' has no values to chart.")
+    latest = float(known.iloc[-1])
+    previous = float(known.iloc[-2]) if len(known) > 1 else None
+    # float.is_integer, not round(): round() raises on an infinite value.
+    whole = latest.is_integer() and (previous is None or previous.is_integer())
+    return _KpiShape(dataframe, series, latest, previous, whole, variant or "line")
+
+
 class KpiChart(BaseChart):
     """A KPI card: the latest value and its change, over a small chart of the series."""
 
@@ -1284,27 +1322,9 @@ class KpiChart(BaseChart):
             ServiceError: If a named column does not exist, ``value_column`` is not numeric or has
                 no values, or ``variant`` is not one of :data:`_KPI_VARIANTS`.
         """
-        validate_columns(dataframe, value_column, *([x_column] if x_column else []))
-        _require_numeric(dataframe, value_column)
-        if variant is not None and variant not in _KPI_VARIANTS:
-            raise ServiceError(
-                f"variant {variant!r} is not one of {list(_KPI_VARIANTS)}."
-            )
-        if x_column:
-            # "Latest" means latest by period, not last in the file: put the rows in x order
-            # (stable, so equal periods keep their order; a missing period has no place).
-            dataframe = dataframe.dropna(subset=[x_column])
-            # Mixed types have no natural order: keep the row order.
-            with contextlib.suppress(TypeError):
-                dataframe = dataframe.sort_values(x_column, kind="stable")
-        series = dataframe[value_column]
-        known = series.dropna()
-        if known.empty:
-            raise ServiceError(f"Column '{value_column}' has no values to chart.")
-        latest = float(known.iloc[-1])
-        previous = float(known.iloc[-2]) if len(known) > 1 else None
-        # float.is_integer, not round(): round() raises on an infinite value.
-        whole = latest.is_integer() and (previous is None or previous.is_integer())
+        shape = _shape_kpi(dataframe, value_column, x_column, variant)
+        dataframe, series = shape.dataframe, shape.series
+        latest, previous, whole = shape.latest, shape.previous, shape.whole
         number_format = ",.0f" if whole else ",.2f"
 
         card: dict = {
@@ -1321,7 +1341,7 @@ class KpiChart(BaseChart):
         fig = go.Figure()
 
         x_values = dataframe[x_column] if x_column else dataframe.index
-        look = variant or "line"
+        look = shape.look
         if look == "line":
             fig.add_trace(
                 go.Scatter(
@@ -1367,3 +1387,41 @@ class KpiChart(BaseChart):
         if title:
             fig.update_layout(title=title)
         return fig
+
+
+class KpiCardBuilder(BaseOptionBuilder):
+    @classmethod
+    def build_option(
+        cls,
+        dataframe: pd.DataFrame,
+        value_column: str,
+        x_column: str | None = None,
+        title: str | None = None,
+        variant: str | None = None,
+    ) -> dict[str, Any]:
+        shape = _shape_kpi(dataframe, value_column, x_column, variant)
+        labels = (
+            [str(x) for x in shape.dataframe[x_column]]
+            if x_column
+            else [str(i) for i in range(1, len(shape.series) + 1)]
+        )
+        return {
+            "kind": "kpi",
+            "title": {"text": title or ""},
+            "label": value_column,
+            "period": x_column or "",
+            "value": number_values(pd.Series([shape.latest]))[0],
+            "previous": (
+                None
+                if shape.previous is None
+                else number_values(pd.Series([shape.previous]))[0]
+            ),
+            "decimals": 0 if shape.whole else 2,
+            "variant": shape.look,
+            "points": [
+                [label, value]
+                for label, value in zip(
+                    labels, number_values(shape.series), strict=True
+                )
+            ],
+        }

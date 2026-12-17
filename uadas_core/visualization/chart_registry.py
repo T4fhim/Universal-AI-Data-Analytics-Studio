@@ -32,6 +32,7 @@ from uadas_core.visualization.advanced_charts import (
     FunnelOptionBuilder,
     HeatmapChart,
     HeatmapOptionBuilder,
+    KpiCardBuilder,
     KpiChart,
     RadarChart,
     RadarOptionBuilder,
@@ -170,14 +171,18 @@ def register_chart(name: str, registration: ChartRegistration) -> None:
             f"({_REGISTRY[name].chart_class.__name__}). Choose a "
             f"different name."
         )
-    wants_echarts = (
-        registration.fit is not None and Renderer.ECHARTS in registration.fit.renderers
+    built = {Renderer.ECHARTS, Renderer.COMPONENT} & set(
+        registration.fit.renderers if registration.fit is not None else ()
     )
-    if wants_echarts and registration.option_builder is None:
+    if len(built) > 1:
         raise ServiceError(
-            f"Chart '{name}' lists the echarts renderer but has no option_builder to draw it with."
+            f"Chart '{name}' lists both the echarts and the component renderer; one option_builder draws one."
         )
-    if registration.option_builder is not None and not wants_echarts:
+    if built and registration.option_builder is None:
+        raise ServiceError(
+            f"Chart '{name}' lists the {next(iter(built))} renderer but has no option_builder to draw it with."
+        )
+    if registration.option_builder is not None and not built:
         raise ServiceError(
             f"Chart '{name}' has an option_builder but its fit does not list the echarts renderer, "
             f"so nothing could ever select it."
@@ -271,6 +276,7 @@ _ORDERED_AXIS = (SemanticRole.TIME, SemanticRole.ORDINAL, SemanticRole.MEASURE)
 # fallback for a variant the builder refuses and for an option the render cannot serve.
 _PLOTLY = (Renderer.PLOTLY,)
 _ECHARTS_FIRST = (Renderer.ECHARTS, Renderer.PLOTLY)
+_COMPONENT_FIRST = (Renderer.COMPONENT, Renderer.PLOTLY)
 _SERIES = Bounds(2, 8, 2, 5)
 _GROUPS = Bounds(2, 12, 2, 8)
 _A_SHARE = frozenset({Need.NON_NEGATIVE, Need.ADDITIVE})
@@ -788,7 +794,7 @@ def _register_builtins() -> None:
                         needs=frozenset({Need.ORDERED}),
                     ),
                 ),
-                _PLOTLY,
+                _COMPONENT_FIRST,
                 # The headline is a number in text, the most exactly read encoding there is.
                 encoding=Encoding.POSITION,
                 variants=(
@@ -814,6 +820,7 @@ def _register_builtins() -> None:
                     ),
                 ),
             ),
+            option_builder=KpiCardBuilder,
         ),
     )
     _builtins_registered = True

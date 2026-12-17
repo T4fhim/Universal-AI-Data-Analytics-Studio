@@ -364,20 +364,20 @@ def test_a_ported_chart_serves_its_echarts_option_with_the_figure_as_fallback(
     assert option["title"]["text"] == "Value by id"
     assert body["figure"]["layout"]["title"]["text"] == "Value by id"
 
-    # A chart still on Plotly says so and serves no option.
     kpi = world.api("editor").post(
         f"{world.base()}/charts",
-        _chart(
-            world,
-            chart_type="kpi",
-            spec={"value_column": "value"},
-        ),
+        _chart(world, chart_type="kpi", title="Value", spec={"value_column": "value"}),
     )
-    plotly = world.api("viewer").post(
-        f"{world.base()}/charts/{kpi.json()['id']}/render"
+    card = (
+        world.api("viewer")
+        .post(f"{world.base()}/charts/{kpi.json()['id']}/render")
+        .json()
     )
-    assert plotly.json()["option"] is None
-    assert plotly.json()["plan"]["renderer"] == "plotly"
+    assert card["plan"]["renderer"] == "component"
+    assert (
+        card["option"]["kind"] == "kpi" and card["option"]["title"]["text"] == "Value"
+    )
+    assert len(card["option"]["points"]) == card["rows_used"]
 
 
 def test_a_titled_donut_keeps_its_total_beside_the_chart_title(world: World) -> None:

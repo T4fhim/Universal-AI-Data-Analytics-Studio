@@ -181,6 +181,25 @@ test.describe('ECharts client boundary', () => {
     ])
   })
 
+  test('the KPI card refuses props that are not a card', async ({ page }) => {
+    await page.goto('/charts.html?only=reference')
+    const refused = await inPage<boolean[]>(
+      page,
+      `import('/src/charts/kpiProps.ts').then((m) => {
+        const good = { kind: 'kpi', title: { text: '' }, label: 'v', period: '', value: 3, previous: 1, decimals: 0, variant: 'line', points: [['1', 1], ['2', 3]] }
+        return [
+          m.parseKpi(good) !== null,
+          m.parseKpi({ ...good, kind: 'chart' }) === null,
+          m.parseKpi({ ...good, variant: 'spark' }) === null,
+          m.parseKpi({ ...good, value: '3' }) === null,
+          m.parseKpi({ ...good, points: [] }) === null,
+          m.parseKpi({ ...good, points: [[1, 2]] }) === null,
+        ]
+      })`,
+    )
+    expect(refused).toEqual([true, true, true, true, true, true])
+  })
+
   test('the text alternative of a 300,000-point scatter is capped, not lost, and a gap reads as missing', async ({ page }) => {
     await page.goto('/charts.html?only=reference')
     const facts = await inPage<{ rows: number; total: number; headers: string[]; summary: string; gap: string[]; bubble: string[][]; shapes: unknown[] }>(
