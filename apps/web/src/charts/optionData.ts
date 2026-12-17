@@ -84,6 +84,33 @@ function tableOf(root: Dict, series: Dict[], categories: string[], axisName: str
   const head = items.slice(0, MAX_TABLE_ROWS)
   const names = series.map(seriesName)
 
+  const dataset = asList(root.dataset)[0]
+  if (isDict(dataset) && Array.isArray(dataset.dimensions) && Array.isArray(dataset.source)) {
+    const rows = dataset.source.slice(0, MAX_TABLE_ROWS).map((row) => asList(row).map(text))
+    return capped(dataset.dimensions.map(text), rows, dataset.source.length)
+  }
+
+  if (first.type === 'radar') {
+    const radar = asList(root.radar)[0]
+    const axes = isDict(radar) ? asList(radar.indicator).map((axis) => text(isDict(axis) ? axis.name : axis)) : []
+    const rows = head.map((item) => [text(isDict(item) ? item.name : ''), ...asList(unwrap(item)).map(text)])
+    return capped(['Name', ...axes], rows, items.length)
+  }
+
+  if (first.type === 'treemap') {
+    const rows: string[][] = []
+    const walk = (nodes: unknown[], path: string[]): void => {
+      for (const node of nodes) {
+        if (!isDict(node) || rows.length >= MAX_TABLE_ROWS) continue
+        const here = [...path, text(node.name)]
+        if (Array.isArray(node.children) && node.children.length > 0) walk(node.children, here)
+        else rows.push([here.join(' / '), text(node.value)])
+      }
+    }
+    walk(items, [])
+    return capped(['Name', ...names], rows, rows.length)
+  }
+
   // Pie, funnel, treemap: one row per named item, one value column per series (matched by position).
   if (head.every(isNamed)) {
     const rows = head.map((item, row) => [text((item as Dict).name), ...series.map((s) => text(asList(s.data)[row]))])
@@ -136,10 +163,13 @@ function tableOf(root: Dict, series: Dict[], categories: string[], axisName: str
 
 function describe(option: unknown): OptionFacts {
   const root = isDict(option) ? option : {}
-  const series = asList(root.series).filter(isDict)
+  const series = asList(root.series)
+    .filter(isDict)
+    .filter((s) => s.silent !== true)
   const kinds = [...new Set(series.map((s) => text(s.type) || 'line'))].join(', ')
   const { labels, axisName, count } = categoriesOf(root)
-  const parts = [`${kinds || 'Empty'} chart with ${series.length} series`]
+  const shown = new Set(series.map(seriesName)).size
+  const parts = [`${kinds || 'Empty'} chart with ${shown} series`]
   if (count > 0) parts.push(`${count} categories`)
   return { summary: parts.join(', '), table: tableOf(root, series, labels, axisName) }
 }

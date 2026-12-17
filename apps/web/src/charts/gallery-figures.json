@@ -28154,6 +28154,54 @@
     "type": "value"
    }
   },
+  "funnel": {
+   "series": [
+    {
+     "bottom": 16,
+     "data": [
+      {
+       "name": "Visits",
+       "value": 12000
+      },
+      {
+       "name": "Sign-ups",
+       "value": 3400
+      },
+      {
+       "name": "Trials",
+       "value": 1250
+      },
+      {
+       "name": "Paid",
+       "value": 410
+      }
+     ],
+     "funnelAlign": "center",
+     "gap": 4,
+     "itemStyle": {
+      "color": "#2376b0"
+     },
+     "label": {
+      "formatter": "{b}  {c}",
+      "position": "inside"
+     },
+     "left": "12%",
+     "max": 12000,
+     "min": 0,
+     "name": "count",
+     "sort": "none",
+     "top": 48,
+     "type": "funnel",
+     "width": "76%"
+    }
+   ],
+   "title": {
+    "text": "count by stage"
+   },
+   "tooltip": {
+    "trigger": "item"
+   }
+  },
   "heatmap": {
    "grid": {
     "left": 80,
@@ -29943,6 +29991,99 @@
     "trigger": "item"
    }
   },
+  "radar": {
+   "legend": {
+    "data": [
+     "North",
+     "South",
+     "East",
+     "West"
+    ],
+    "top": 28
+   },
+   "radar": {
+    "center": [
+     "50%",
+     "58%"
+    ],
+    "indicator": [
+     {
+      "max": 85.0,
+      "min": 0.0,
+      "name": "reach"
+     },
+     {
+      "max": 85.0,
+      "min": 0.0,
+      "name": "retention"
+     },
+     {
+      "max": 85.0,
+      "min": 0.0,
+      "name": "margin"
+     },
+     {
+      "max": 85.0,
+      "min": 0.0,
+      "name": "growth"
+     }
+    ],
+    "radius": "62%"
+   },
+   "series": [
+    {
+     "areaStyle": {
+      "opacity": 0.35
+     },
+     "data": [
+      {
+       "name": "North",
+       "value": [
+        82,
+        74,
+        55,
+        68
+       ]
+      },
+      {
+       "name": "South",
+       "value": [
+        64,
+        81,
+        63,
+        49
+       ]
+      },
+      {
+       "name": "East",
+       "value": [
+        71,
+        62,
+        78,
+        57
+       ]
+      },
+      {
+       "name": "West",
+       "value": [
+        58,
+        69,
+        60,
+        85
+       ]
+      }
+     ],
+     "symbolSize": 5,
+     "type": "radar"
+    }
+   ],
+   "title": {
+    "text": "Comparison across reach, retention, margin, growth"
+   },
+   "tooltip": {
+    "trigger": "item"
+   }
+  },
   "scatter": {
    "legend": {
     "data": [
@@ -30821,6 +30962,330 @@
     "nameGap": 45,
     "nameLocation": "middle",
     "scale": true,
+    "type": "value"
+   }
+  },
+  "treemap": {
+   "series": [
+    {
+     "bottom": 8,
+     "breadcrumb": {
+      "show": false
+     },
+     "data": [
+      {
+       "children": [
+        {
+         "name": "Ember",
+         "value": 25441.65
+        },
+        {
+         "name": "Beacon",
+         "value": 24657.510000000002
+        },
+        {
+         "name": "Delta",
+         "value": 16296.84
+        },
+        {
+         "name": "Cinder",
+         "value": 8486.13
+        },
+        {
+         "name": "Atlas",
+         "value": 7971.74
+        }
+       ],
+       "name": "West",
+       "value": 82853.87
+      },
+      {
+       "children": [
+        {
+         "name": "Cinder",
+         "value": 17682.05
+        },
+        {
+         "name": "Atlas",
+         "value": 16891.54
+        },
+        {
+         "name": "Delta",
+         "value": 15820.92
+        },
+        {
+         "name": "Ember",
+         "value": 15712.4
+        },
+        {
+         "name": "Beacon",
+         "value": 15059.02
+        }
+       ],
+       "name": "East",
+       "value": 81165.93
+      },
+      {
+       "children": [
+        {
+         "name": "Delta",
+         "value": 19816.8
+        },
+        {
+         "name": "Beacon",
+         "value": 16742.14
+        },
+        {
+         "name": "Atlas",
+         "value": 14505.33
+        },
+        {
+         "name": "Ember",
+         "value": 11453.8
+        },
+        {
+         "name": "Cinder",
+         "value": 9227.26
+        }
+       ],
+       "name": "South",
+       "value": 71745.33
+      },
+      {
+       "children": [
+        {
+         "name": "Delta",
+         "value": 23003.47
+        },
+        {
+         "name": "Atlas",
+         "value": 20490.38
+        },
+        {
+         "name": "Cinder",
+         "value": 14459.64
+        },
+        {
+         "name": "Ember",
+         "value": 8030.4
+        },
+        {
+         "name": "Beacon",
+         "value": 1563.36
+        }
+       ],
+       "name": "North",
+       "value": 67547.25
+      }
+     ],
+     "left": 8,
+     "levels": [
+      {
+       "itemStyle": {
+        "borderWidth": 0,
+        "gapWidth": 2
+       },
+       "upperLabel": {
+        "show": false
+       }
+      },
+      {
+       "color": [],
+       "itemStyle": {
+        "borderWidth": 1,
+        "gapWidth": 1
+       },
+       "upperLabel": {
+        "height": 20,
+        "show": true
+       }
+      }
+     ],
+     "name": "revenue",
+     "nodeClick": false,
+     "right": 8,
+     "roam": false,
+     "top": 40,
+     "type": "treemap"
+    }
+   ],
+   "title": {
+    "text": "revenue by region, product"
+   },
+   "tooltip": {
+    "trigger": "item"
+   }
+  },
+  "waterfall": {
+   "dataset": {
+    "dimensions": [
+     "step",
+     "delta",
+     "Running total"
+    ],
+    "source": [
+     [
+      "Start",
+      1000.0,
+      1000.0
+     ],
+     [
+      "New",
+      420.0,
+      1420.0
+     ],
+     [
+      "Expansion",
+      260.0,
+      1680.0
+     ],
+     [
+      "Churn",
+      -310.0,
+      1370.0
+     ],
+     [
+      "Refunds",
+      -90.0,
+      1280.0
+     ],
+     [
+      "End",
+      1280.0,
+      2560.0
+     ]
+    ]
+   },
+   "series": [
+    {
+     "barCategoryGap": "20%",
+     "data": [
+      0.0,
+      1000.0,
+      1420.0,
+      1370.0,
+      1280.0,
+      1280.0
+     ],
+     "itemStyle": {
+      "color": "transparent"
+     },
+     "name": "Base",
+     "silent": true,
+     "stack": "total",
+     "tooltip": {
+      "show": false
+     },
+     "type": "bar"
+    },
+    {
+     "barCategoryGap": "20%",
+     "data": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "itemStyle": {
+      "color": "transparent"
+     },
+     "name": "Base",
+     "silent": true,
+     "stack": "total",
+     "tooltip": {
+      "show": false
+     },
+     "type": "bar"
+    },
+    {
+     "barCategoryGap": "20%",
+     "data": [
+      1000.0,
+      420.0,
+      260.0,
+      0.0,
+      0.0,
+      1280.0
+     ],
+     "itemStyle": {
+      "color": "#279f27"
+     },
+     "name": "Increase",
+     "stack": "total",
+     "type": "bar"
+    },
+    {
+     "barCategoryGap": "20%",
+     "data": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "itemStyle": {
+      "color": "#279f27"
+     },
+     "name": "Increase",
+     "stack": "total",
+     "type": "bar"
+    },
+    {
+     "barCategoryGap": "20%",
+     "data": [
+      0.0,
+      0.0,
+      0.0,
+      310.0,
+      90.0,
+      0.0
+     ],
+     "itemStyle": {
+      "color": "#d52d21"
+     },
+     "name": "Decrease",
+     "stack": "total",
+     "type": "bar"
+    },
+    {
+     "barCategoryGap": "20%",
+     "data": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "itemStyle": {
+      "color": "#d52d21"
+     },
+     "name": "Decrease",
+     "stack": "total",
+     "type": "bar"
+    }
+   ],
+   "title": {
+    "text": "delta by step"
+   },
+   "tooltip": {
+    "trigger": "item"
+   },
+   "xAxis": {
+    "data": [
+     "Start",
+     "New",
+     "Expansion",
+     "Churn",
+     "Refunds",
+     "End"
+    ],
+    "type": "category"
+   },
+   "yAxis": {
     "type": "value"
    }
   }

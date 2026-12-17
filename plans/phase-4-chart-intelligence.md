@@ -1,6 +1,6 @@
 # Phase 4 — Chart intelligence: automatic, per-dataset visualization selection
 
-**Status: DRAFT, all four §6 decisions answered (2026-10-28); CI.0 done (`plans/phase-4-ci0-findings.md`, §6 has the measurements); CI.1 (fingerprint), CI.2 (`ChartFit`), CI.3 (recommender v2), CI.4a (the render plan and the reduction it may use), CI.4b (the pyarrow executor, the `reduce_chart` job and its cache), CI.4c (the render serves the plan and the reduction) CI.8a (the ECharts foundation), CI.8b (line, area, dual axis and candlestick on ECharts) and CI.5a (gate 3, the column selection, the stored fingerprint read back) CI.5b (the stored set, its job, the ingest and stage triggers) and CI.5c (the routes) and CI.6 (the Suggested shelf) and CI.8c (bar and pie on ECharts) and CI.8d (scatter, bubble, heatmap, histogram and box plot on ECharts) are built (§3.1, §3.3, §3.4, §3.6, §3.7, §3.8 and §5, "As built"); the last ECharts wave (CI.8e) is next. Revised the same day: renderer order is ECharts (core), Plotly (second),
+**Status: DRAFT, all four §6 decisions answered (2026-10-28); CI.0 done (`plans/phase-4-ci0-findings.md`, §6 has the measurements); CI.1 (fingerprint), CI.2 (`ChartFit`), CI.3 (recommender v2), CI.4a (the render plan and the reduction it may use), CI.4b (the pyarrow executor, the `reduce_chart` job and its cache), CI.4c (the render serves the plan and the reduction) CI.8a (the ECharts foundation), CI.8b (line, area, dual axis and candlestick on ECharts) and CI.5a (gate 3, the column selection, the stored fingerprint read back) CI.5b (the stored set, its job, the ingest and stage triggers) and CI.5c (the routes) and CI.6 (the Suggested shelf) and CI.8c (bar and pie on ECharts) and CI.8d (scatter, bubble, heatmap, histogram and box plot on ECharts) and CI.8e part a (treemap, radar, waterfall and funnel on ECharts) are built (§3.1, §3.3, §3.4, §3.6, §3.7, §3.8 and §5, "As built"); CI.8e part b (the KPI card on the `component` renderer) is next. Revised the same day: renderer order is ECharts (core), Plotly (second),
 D3 (third), as the user decided.** It extends Phase 4 step 7 (the Tier-1
 chart catalogue, complete) and is referenced from `plans/web-transition-glass-box-studio.md` as Phase 4.9.
 It is step 8 of `plans/phase-4-design-reference.md` §7; the design-language skill moved to step 9.
@@ -456,6 +456,19 @@ sequential one. Colours the options set themselves (`COLOR_TEXT`, `COLOR_SERIES`
 themes by a test. The client data table unwraps `{value: [...]}` items (bubbles). The ECharts golden's one-instance check now
 counts canvas containers, since a heatmap with a visual map draws three canvases in one instance. Known gap: a visual map
 shows no min/max text yet. Proved by `tests/visualization/test_distribution_relationship_option.py`.
+
+**As built (CI.8e part a, 2026-12-17): treemap, radar, waterfall and funnel on ECharts.** Their checks are shared with the
+figures (`_shape_treemap`, `_check_radar`, `_check_funnel`). The treemap nests the figure's leaves with each parent the sum of
+its children; the regions take the theme palette and their children inherit it (`levels[1].color = []`: without it ECharts
+cycles the palette over the leaves). The radar gives every axis one shared min/max, as Plotly's single radial axis does. The
+waterfall is the CI.0 recipe: a transparent base plus increase and decrease, each split into a positive and a negative piece so
+a step crossing zero draws (`_waterfall_pieces`); the base is `silent` and the step table rides in a `dataset`
+(`[step, change, running total]`) that the client data table now prefers, and a summary counts series by name, leaving silent
+ones out. Increase/decrease colours are `COLOR_INCREASE`/`COLOR_DECREASE`, tested against the Plotly template. The funnel keeps
+row order (`sort: "none"`) and labels each stage `"{b}  {c}"`. The client table also reads radar items and flattens treemap
+paths. Known gaps: no waterfall connector lines; the funnel is ECharts' trapezoid, not Plotly's centred bars. A golden whose
+change is under the 0.2 % pixel threshold is not rewritten by `--update-snapshots`: delete it first. KPI stays on Plotly until
+part b. Proved by `tests/visualization/test_hierarchy_flow_option.py` and the `foundation.spec.ts` table shapes.
 
 ### 3.8 The validated spec: three gates
 

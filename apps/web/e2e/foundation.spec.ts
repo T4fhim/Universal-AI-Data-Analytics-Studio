@@ -183,14 +183,18 @@ test.describe('ECharts client boundary', () => {
 
   test('the text alternative of a 300,000-point scatter is capped, not lost, and a gap reads as missing', async ({ page }) => {
     await page.goto('/charts.html?only=reference')
-    const facts = await inPage<{ rows: number; total: number; headers: string[]; summary: string; gap: string[]; bubble: string[][] }>(
+    const facts = await inPage<{ rows: number; total: number; headers: string[]; summary: string; gap: string[]; bubble: string[][]; shapes: unknown[] }>(
       page,
       `import('/src/charts/optionData.ts').then((m) => {
         const data = Array.from({ length: 300000 }, (_, i) => [i, i * 2])
         const big = m.describeOption({ series: [{ type: 'scatter', large: true, data }] })
         const gap = m.describeOption({ xAxis: { data: ['a', 'b'] }, series: [{ type: 'line', data: [0.1 + 0.2, null] }] })
         const bubble = m.describeOption({ series: [{ type: 'scatter', dimensions: ['x', 'y', 'size'], data: [{ value: [1, 2, 3], symbolSize: 9 }] }] })
-        return { rows: big.table.rows.length, total: big.table.total, headers: big.table.headers, summary: big.summary, gap: gap.table.rows.map((r) => r[1]), bubble: bubble.table.rows }
+        const radar = m.describeOption({ radar: { indicator: [{ name: 'a' }, { name: 'b' }, { name: 'c' }] }, series: [{ type: 'radar', data: [{ name: 'N', value: [1, 2, 3] }] }] })
+        const tree = m.describeOption({ series: [{ type: 'treemap', name: 'v', data: [{ name: 'E', value: 3, children: [{ name: 'A', value: 1 }, { name: 'B', value: 2 }] }] }] })
+        const steps = m.describeOption({ dataset: { dimensions: ['step', 'delta', 'Running total'], source: [['S', 5, 5], ['C', -2, 3]] }, xAxis: { data: ['S', 'C'] }, series: [{ type: 'bar', name: 'Base', silent: true, data: [0, 3] }, { type: 'bar', name: 'Increase', data: [5, 0] }, { type: 'bar', name: 'Increase', data: [0, 0] }, { type: 'bar', name: 'Decrease', data: [0, 2] }] })
+        const shapes = [radar.table, tree.table, steps.table, steps.summary]
+        return { rows: big.table.rows.length, total: big.table.total, headers: big.table.headers, summary: big.summary, gap: gap.table.rows.map((r) => r[1]), bubble: bubble.table.rows, shapes }
       })`,
     )
     expect(facts).toEqual({
@@ -201,6 +205,12 @@ test.describe('ECharts client boundary', () => {
       // 0.1 + 0.2 reads as 0.3, and a null is the empty string the table renders as "missing".
       gap: ['0.3', ''],
       bubble: [['1', '2', '3']],
+      shapes: [
+        { headers: ['Name', 'a', 'b', 'c'], rows: [['N', '1', '2', '3']], total: 1 },
+        { headers: ['Name', 'v'], rows: [['E / A', '1'], ['E / B', '2']], total: 2 },
+        { headers: ['step', 'delta', 'Running total'], rows: [['S', '5', '5'], ['C', '-2', '3']], total: 2 },
+        'bar chart with 2 series, 2 categories',
+      ],
     })
   })
 })

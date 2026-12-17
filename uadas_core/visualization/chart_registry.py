@@ -29,12 +29,16 @@ from uadas_core.visualization.advanced_charts import (
     CandlestickChart,
     CandlestickOptionBuilder,
     FunnelChart,
+    FunnelOptionBuilder,
     HeatmapChart,
     HeatmapOptionBuilder,
     KpiChart,
     RadarChart,
+    RadarOptionBuilder,
     TreemapChart,
+    TreemapOptionBuilder,
     WaterfallChart,
+    WaterfallOptionBuilder,
 )
 from uadas_core.visualization.base_chart import BaseChart
 from uadas_core.visualization.base_option_builder import BaseOptionBuilder
@@ -608,10 +612,11 @@ def _register_builtins() -> None:
                     ),
                     Slot("value_column", _MEASURE, needs=_A_SHARE),
                 ),
-                _PLOTLY,
+                _ECHARTS_FIRST,
                 min_rows=4,
                 encoding=Encoding.AREA,
             ),
+            option_builder=TreemapOptionBuilder,
         ),
     )
     register_chart(
@@ -634,12 +639,13 @@ def _register_builtins() -> None:
                     ),
                     Slot("value_columns", _MEASURE, min_count=3, max_count=8),
                 ),
-                _PLOTLY,
+                _ECHARTS_FIRST,
                 min_rows=2,
                 max_rows=8,
                 # Lengths on radial axes that share no baseline: a reader compares the polygons' shapes.
                 encoding=Encoding.AREA,
             ),
+            option_builder=RadarOptionBuilder,
         ),
     )
     register_chart(
@@ -665,11 +671,12 @@ def _register_builtins() -> None:
                         needs=frozenset({Need.ADDITIVE, Need.SIGNED}),
                     ),
                 ),
-                _PLOTLY,
+                _ECHARTS_FIRST,
                 min_rows=3,
                 max_rows=20,
                 encoding=Encoding.LENGTH,
             ),
+            option_builder=WaterfallOptionBuilder,
         ),
     )
     register_chart(
@@ -695,11 +702,12 @@ def _register_builtins() -> None:
                         needs=frozenset({Need.NON_NEGATIVE, Need.NON_INCREASING}),
                     ),
                 ),
-                _PLOTLY,
+                _ECHARTS_FIRST,
                 min_rows=3,
                 max_rows=12,
                 encoding=Encoding.LENGTH,
             ),
+            option_builder=FunnelOptionBuilder,
         ),
     )
     register_chart(

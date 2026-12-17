@@ -246,7 +246,7 @@ def test_a_ported_chart_registers_and_its_builder_is_reachable() -> None:
 
 
 def test_a_chart_without_a_port_has_no_builder_and_an_unknown_one_is_an_error() -> None:
-    assert option_builder_for("treemap") is None
+    assert option_builder_for("kpi") is None
     with pytest.raises(ServiceError):
         option_builder_for("not_a_chart")
 

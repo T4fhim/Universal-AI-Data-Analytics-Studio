@@ -38,6 +38,9 @@ from uadas_core.visualization.base_chart import (
 )
 from uadas_core.visualization.base_option_builder import (
     COLOR_BACKGROUND,
+    COLOR_DECREASE,
+    COLOR_INCREASE,
+    COLOR_SERIES,
     DIVERGING,
     BaseOptionBuilder,
     axis_values,
@@ -583,6 +586,41 @@ class BubbleOptionBuilder(BaseOptionBuilder):
         return option
 
 
+def _shape_treemap(
+    dataframe: pd.DataFrame,
+    path_columns: list[str],
+    value_column: str,
+    title: str | None,
+) -> tuple[dict[tuple[str, ...], float], str]:
+    if not path_columns:
+        raise ServiceError("path_columns must contain at least one column.")
+    validate_columns(dataframe, *path_columns, value_column)
+    _require_numeric(dataframe, value_column)
+
+    if (dataframe[value_column] < 0).any():
+        raise ServiceError(
+            f"value_column '{value_column}' contains negative "
+            f"values; a treemap segment cannot have negative area."
+        )
+
+    # Sum per leaf, then emit every ancestor as a node of its own: Plotly draws nothing (or a
+    # wrong tree) when a parent named in ``parents`` is not itself a node, or when the same
+    # label appears under two parents without unique ids. Ancestors carry value 0 with
+    # ``branchvalues="remainder"``, so their area is exactly the sum of their children and
+    # no float rounding can make a parent smaller than what it contains.
+    leaves = dataframe.groupby(list(path_columns), dropna=False)[value_column].sum()
+    paths = {
+        tuple(str(part) for part in (key if isinstance(key, tuple) else (key,))): total
+        for key, total in leaves.items()
+    }
+    nodes: dict[tuple[str, ...], float] = {}
+    for path, total in paths.items():
+        for depth in range(1, len(path)):
+            nodes.setdefault(path[:depth], 0.0)
+        nodes[path] = float(total)
+    return nodes, title or f"{value_column} by {', '.join(path_columns)}"
+
+
 class TreemapChart(BaseChart):
     """A treemap of a numeric value broken down by one or two categorical levels."""
 
@@ -611,34 +649,7 @@ class TreemapChart(BaseChart):
                 empty, or ``value_column`` contains negative values (a
                 treemap segment cannot have negative area).
         """
-        if not path_columns:
-            raise ServiceError("path_columns must contain at least one column.")
-        validate_columns(dataframe, *path_columns, value_column)
-        _require_numeric(dataframe, value_column)
-
-        if (dataframe[value_column] < 0).any():
-            raise ServiceError(
-                f"value_column '{value_column}' contains negative "
-                f"values; a treemap segment cannot have negative area."
-            )
-
-        # Sum per leaf, then emit every ancestor as a node of its own: Plotly draws nothing (or a
-        # wrong tree) when a parent named in ``parents`` is not itself a node, or when the same
-        # label appears under two parents without unique ids. Ancestors carry value 0 with
-        # ``branchvalues="remainder"``, so their area is exactly the sum of their children and
-        # no float rounding can make a parent smaller than what it contains.
-        leaves = dataframe.groupby(list(path_columns), dropna=False)[value_column].sum()
-        paths = {
-            tuple(
-                str(part) for part in (key if isinstance(key, tuple) else (key,))
-            ): total
-            for key, total in leaves.items()
-        }
-        nodes: dict[tuple[str, ...], float] = {}
-        for path, total in paths.items():
-            for depth in range(1, len(path)):
-                nodes.setdefault(path[:depth], 0.0)
-            nodes[path] = float(total)
+        nodes, text = _shape_treemap(dataframe, path_columns, value_column, title)
         ordered = sorted(nodes)
         fig = go.Figure(
             go.Treemap(
@@ -649,8 +660,26 @@ class TreemapChart(BaseChart):
                 branchvalues="remainder",
             )
         )
-        fig.update_layout(title=title or f"{value_column} by {', '.join(path_columns)}")
+        fig.update_layout(title=text)
         return fig
+
+
+def _check_radar(
+    dataframe: pd.DataFrame,
+    category_column: str,
+    value_columns: list[str],
+    title: str | None,
+) -> str:
+    if len(value_columns) < 3:
+        raise ServiceError(
+            f"Radar chart requires at least 3 value_columns to form "
+            f"a meaningful shape; got {len(value_columns)}."
+        )
+    validate_columns(dataframe, category_column, *value_columns)
+    for column in value_columns:
+        _require_numeric(dataframe, column)
+
+    return title or f"Comparison across {', '.join(value_columns)}"
 
 
 class RadarChart(BaseChart):
@@ -686,15 +715,7 @@ class RadarChart(BaseChart):
                 least 3 axes to be a meaningfully different shape from
                 a bar chart).
         """
-        if len(value_columns) < 3:
-            raise ServiceError(
-                f"Radar chart requires at least 3 value_columns to form "
-                f"a meaningful shape; got {len(value_columns)}."
-            )
-        validate_columns(dataframe, category_column, *value_columns)
-        for column in value_columns:
-            _require_numeric(dataframe, column)
-
+        text = _check_radar(dataframe, category_column, value_columns, title)
         fig = go.Figure()
         for _, row in dataframe.iterrows():
             values = [row[c] for c in value_columns]
@@ -706,9 +727,7 @@ class RadarChart(BaseChart):
                     name=str(row[category_column]),
                 )
             )
-        fig.update_layout(
-            title=title or f"Comparison across {', '.join(value_columns)}"
-        )
+        fig.update_layout(title=text)
         return fig
 
 
@@ -753,6 +772,19 @@ class WaterfallChart(BaseChart):
         return fig
 
 
+def _check_funnel(
+    dataframe: pd.DataFrame, stage_column: str, value_column: str
+) -> None:
+    validate_columns(dataframe, stage_column, value_column)
+    _require_numeric(dataframe, value_column)
+
+    if (dataframe[value_column] < 0).any():
+        raise ServiceError(
+            f"value_column '{value_column}' contains negative "
+            f"values; a funnel stage cannot have negative volume."
+        )
+
+
 class FunnelChart(BaseChart):
     """A funnel chart showing sequential drop-off across stages."""
 
@@ -782,14 +814,7 @@ class FunnelChart(BaseChart):
                 ``value_column`` is not numeric, or ``value_column``
                 contains negative values.
         """
-        validate_columns(dataframe, stage_column, value_column)
-        _require_numeric(dataframe, value_column)
-
-        if (dataframe[value_column] < 0).any():
-            raise ServiceError(
-                f"value_column '{value_column}' contains negative "
-                f"values; a funnel stage cannot have negative volume."
-            )
+        _check_funnel(dataframe, stage_column, value_column)
 
         fig = go.Figure(
             go.Funnel(
@@ -799,6 +824,234 @@ class FunnelChart(BaseChart):
         )
         fig.update_layout(title=title or f"{value_column} by {stage_column}")
         return fig
+
+
+class TreemapOptionBuilder(BaseOptionBuilder):
+    @classmethod
+    def build_option(
+        cls,
+        dataframe: pd.DataFrame,
+        path_columns: list[str],
+        value_column: str,
+        title: str | None = None,
+    ) -> dict[str, Any]:
+        nodes, text = _shape_treemap(dataframe, path_columns, value_column, title)
+        roots: list[dict[str, Any]] = []
+        by_path: dict[tuple[str, ...], dict[str, Any]] = {}
+        for path in sorted(nodes, key=len):
+            node: dict[str, Any] = {"name": path[-1]}
+            by_path[path] = node
+            parent = by_path.get(path[:-1])
+            if parent is None:
+                roots.append(node)
+            else:
+                parent.setdefault("children", []).append(node)
+        for path in sorted(nodes, key=len, reverse=True):
+            node = by_path[path]
+            children = node.get("children")
+            total = (
+                sum(child["value"] for child in children) if children else nodes[path]
+            )
+            node["value"] = number_values(pd.Series([total], dtype=float))[0] or 0
+        for node in by_path.values():
+            if "children" in node:
+                node["children"].sort(key=lambda child: -child["value"])
+        roots.sort(key=lambda child: -child["value"])
+        return {
+            "title": {"text": text},
+            "tooltip": {"trigger": "item"},
+            "series": [
+                {
+                    "type": "treemap",
+                    "name": value_column,
+                    "data": roots,
+                    "top": 40,
+                    "left": 8,
+                    "right": 8,
+                    "bottom": 8,
+                    "roam": False,
+                    "nodeClick": False,
+                    "breadcrumb": {"show": False},
+                    "levels": [
+                        {
+                            "upperLabel": {"show": False},
+                            "itemStyle": {"gapWidth": 2, "borderWidth": 0},
+                        },
+                        {
+                            "color": [],
+                            "upperLabel": {"show": len(path_columns) > 1, "height": 20},
+                            "itemStyle": {"gapWidth": 1, "borderWidth": 1},
+                        },
+                    ],
+                }
+            ],
+        }
+
+
+class RadarOptionBuilder(BaseOptionBuilder):
+    @classmethod
+    def build_option(
+        cls,
+        dataframe: pd.DataFrame,
+        category_column: str,
+        value_columns: list[str],
+        title: str | None = None,
+    ) -> dict[str, Any]:
+        text = _check_radar(dataframe, category_column, value_columns, title)
+        values = dataframe[value_columns].apply(pd.to_numeric, errors="coerce")
+        finite = values.to_numpy(dtype=float)
+        finite = finite[np.isfinite(finite)]
+        top = float(finite.max()) if finite.size else 1.0
+        bottom = min(0.0, float(finite.min())) if finite.size else 0.0
+        if top <= bottom:
+            top = bottom + 1.0
+        names = [str(name) for name in dataframe[category_column]]
+        return {
+            "title": {"text": text},
+            "tooltip": {"trigger": "item"},
+            "legend": {"top": 28, "data": names},
+            "radar": {
+                "indicator": [
+                    {"name": column, "min": bottom, "max": top}
+                    for column in value_columns
+                ],
+                "center": ["50%", "58%"],
+                "radius": "62%",
+            },
+            "series": [
+                {
+                    "type": "radar",
+                    "symbolSize": 5,
+                    "areaStyle": {"opacity": 0.35},
+                    "data": [
+                        {"name": name, "value": number_values(row)}
+                        for name, (_, row) in zip(names, values.iterrows(), strict=True)
+                    ],
+                }
+            ],
+        }
+
+
+_WATERFALL_PIECES = (
+    ("Base", "transparent"),
+    ("Increase", COLOR_INCREASE),
+    ("Decrease", COLOR_DECREASE),
+)
+
+
+def _waterfall_pieces(
+    changes: list[float],
+) -> tuple[list[float], dict[str, list[float]]]:
+    pieces: dict[str, list[float]] = {
+        f"{name}{sign}": [] for name, _ in _WATERFALL_PIECES for sign in "+-"
+    }
+    totals: list[float] = []
+    running = 0.0
+    for change in changes:
+        start, running = running, running + change
+        low, high = min(start, running), max(start, running)
+        kind = "Increase" if change >= 0 else "Decrease"
+        row = dict.fromkeys(pieces, 0.0)
+        if low >= 0:
+            row["Base+"] = low
+            row[f"{kind}+"] = high - low
+        elif high <= 0:
+            row["Base-"] = high
+            row[f"{kind}-"] = low - high
+        else:
+            row[f"{kind}+"] = high
+            row[f"{kind}-"] = low
+        for key, value in row.items():
+            pieces[key].append(value)
+        totals.append(running)
+    return totals, pieces
+
+
+class WaterfallOptionBuilder(BaseOptionBuilder):
+    @classmethod
+    def build_option(
+        cls,
+        dataframe: pd.DataFrame,
+        category_column: str,
+        value_column: str,
+        title: str | None = None,
+    ) -> dict[str, Any]:
+        validate_columns(dataframe, category_column, value_column)
+        _require_numeric(dataframe, value_column)
+        steps = [str(c) for c in dataframe[category_column]]
+        raw = number_values(dataframe[value_column])
+        changes = [float(v) if v is not None else 0.0 for v in raw]
+        totals, pieces = _waterfall_pieces(changes)
+        series = []
+        for name, color in _WATERFALL_PIECES:
+            for sign in "+-":
+                entry: dict[str, Any] = {
+                    "type": "bar",
+                    "name": name,
+                    "stack": "total",
+                    "barCategoryGap": "20%",
+                    "itemStyle": {"color": color},
+                    "data": number_values(pd.Series(pieces[f"{name}{sign}"])),
+                }
+                if name == "Base":
+                    entry.update(silent=True, tooltip={"show": False})
+                series.append(entry)
+        return {
+            "title": {"text": title or f"{value_column} by {category_column}"},
+            "tooltip": {"trigger": "item"},
+            "dataset": {
+                "dimensions": [category_column, value_column, "Running total"],
+                "source": [
+                    [step, change, total]
+                    for step, change, total in zip(
+                        steps, raw, number_values(pd.Series(totals)), strict=True
+                    )
+                ],
+            },
+            "xAxis": {"type": "category", "data": steps},
+            "yAxis": {"type": "value"},
+            "series": series,
+        }
+
+
+class FunnelOptionBuilder(BaseOptionBuilder):
+    @classmethod
+    def build_option(
+        cls,
+        dataframe: pd.DataFrame,
+        stage_column: str,
+        value_column: str,
+        title: str | None = None,
+    ) -> dict[str, Any]:
+        _check_funnel(dataframe, stage_column, value_column)
+        stages = [str(c) for c in dataframe[stage_column]]
+        values = number_values(dataframe[value_column])
+        top = max((v for v in values if v is not None), default=0)
+        return {
+            "title": {"text": title or f"{value_column} by {stage_column}"},
+            "tooltip": {"trigger": "item"},
+            "series": [
+                {
+                    "type": "funnel",
+                    "name": value_column,
+                    "sort": "none",
+                    "gap": 4,
+                    "min": 0,
+                    "max": top or 1,
+                    "top": 48,
+                    "bottom": 16,
+                    "left": "12%",
+                    "width": "76%",
+                    "funnelAlign": "center",
+                    "label": {"position": "inside", "formatter": "{b}  {c}"},
+                    "itemStyle": {"color": COLOR_SERIES},
+                    "data": [
+                        {"name": stage, "value": value}
+                        for stage, value in zip(stages, values, strict=True)
+                    ],
+                }
+            ],
+        }
 
 
 def _check_candles(

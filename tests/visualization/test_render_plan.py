@@ -244,6 +244,10 @@ def test_the_plan_follows_the_size_of_the_data(
         "box_plot",
         "heatmap",
         "bubble",
+        "treemap",
+        "radar",
+        "waterfall",
+        "funnel",
     }
     expected = Renderer.ECHARTS if chart_type in ported else Renderer.PLOTLY
     assert plan.renderer is expected
