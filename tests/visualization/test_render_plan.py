@@ -233,8 +233,8 @@ def test_the_plan_follows_the_size_of_the_data(
     assert (plan.strategy, plan.reason) == (strategy, reason)
     fit = fit_for(chart_type)
     assert fit is not None and plan.renderer is fit.renderers[0]
-    # A CI.8 wave puts ECharts first for the charts it ported (CI.8b: line, candlestick); the rest stay Plotly.
-    ported = {"line", "candlestick"}
+    # A CI.8 wave puts ECharts first for the charts it ported (CI.8b: line, candlestick; CI.8c: bar, pie); the rest stay Plotly.
+    ported = {"line", "candlestick", "bar", "pie"}
     expected = Renderer.ECHARTS if chart_type in ported else Renderer.PLOTLY
     assert plan.renderer is expected
 

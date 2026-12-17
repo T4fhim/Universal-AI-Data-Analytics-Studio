@@ -172,6 +172,7 @@ def validate_option(option: object) -> None:
     See the module docstring for the rules. The tree is walked once with an explicit stack, and its depth and
     node count are bounded, so a hostile or buggy builder cannot make the check itself expensive.
     """
+    explicit_decals = _every_series_has_a_decal(option)
     nodes = 0
     stack: list[tuple[object, str, int]] = [(option, "option", 0)]
     while stack:
@@ -203,7 +204,7 @@ def validate_option(option: object) -> None:
             stack.extend((v, f"{path}[{i}]", depth + 1) for i, v in enumerate(value))
             continue
         if isinstance(value, dict):
-            _check_mapping(value, path)
+            _check_mapping(value, path, explicit_decals)
             stack.extend(
                 (v, f"{path}.{_path_key(k)}", depth + 1) for k, v in value.items()
             )
@@ -211,7 +212,22 @@ def validate_option(option: object) -> None:
         raise OptionError(f"{path}: {type(value).__name__} is not plain JSON.")
 
 
-def _check_mapping(mapping: dict[object, object], path: str) -> None:
+def _every_series_has_a_decal(option: object) -> bool:
+    if not isinstance(option, dict):
+        return False
+    series = option.get("series")
+    items = series if isinstance(series, list) else [series]
+    return all(
+        isinstance(item, dict)
+        and isinstance(item.get("itemStyle"), dict)
+        and "decal" in item["itemStyle"]
+        for item in items
+    )
+
+
+def _check_mapping(
+    mapping: dict[object, object], path: str, explicit_decals: bool = False
+) -> None:
     for key in mapping:
         if not isinstance(key, str):
             raise OptionError(
@@ -272,7 +288,11 @@ def _check_mapping(mapping: dict[object, object], path: str) -> None:
             f"{path}: a scatter series must set large: true (CI.0: unusable from 100k points)."
         )
     # Truthy, not ``is True``: ECharts treats 1 and "true" as on too.
-    if path.endswith("aria.decal") and mapping.get("show"):
+    if (
+        path.endswith("aria.decal")
+        and mapping.get("show")
+        and not (explicit_decals and path == "option.aria.decal")
+    ):
         raise OptionError(
             f"{path}.show: aria.decal.show gives every series a default decal; set decals explicitly."
         )

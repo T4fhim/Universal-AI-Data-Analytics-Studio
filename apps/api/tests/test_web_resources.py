@@ -373,6 +373,17 @@ def test_a_ported_chart_serves_its_echarts_option_with_the_figure_as_fallback(
     assert plotly.json()["plan"]["renderer"] == "plotly"
 
 
+def test_a_titled_donut_keeps_its_total_beside_the_chart_title(world: World) -> None:
+    spec = {"category_column": "group", "value_column": "value", "variant": "donut"}
+    body = _chart(world, chart_type="pie", title="Share", spec=spec)
+    chart_id = world.api("editor").post(f"{world.base()}/charts", body).json()["id"]
+    rendered = world.api("viewer").post(f"{world.base()}/charts/{chart_id}/render")
+    option = rendered.json()["option"]
+    assert rendered.json()["plan"]["renderer"] == "echarts"
+    chart_title, total = option["title"]
+    assert chart_title["text"] == "Share" and total["subtext"] == "value"
+
+
 def _raises(*_: Any, **__: Any) -> dict[str, Any]:
     raise ServiceError("refused 'value'")
 
@@ -433,7 +444,7 @@ def test_chart_render_draws_the_exact_reduction_once_its_job_has_run(
 
     pending = world.api("viewer").post(render).json()
     assert pending["plan"] == {
-        "renderer": "plotly",
+        "renderer": "echarts",
         "strategy": "reduce",
         "reason": "exact_reduction",
     }

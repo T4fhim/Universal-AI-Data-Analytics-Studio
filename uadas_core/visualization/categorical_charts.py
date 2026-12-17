@@ -15,12 +15,21 @@ transformation of the data being shown.
 from __future__ import annotations
 
 import html
+import math
+from dataclasses import dataclass
+from typing import Any
 
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
 from uadas_core.core.exceptions import ServiceError
 from uadas_core.visualization.base_chart import BaseChart, validate_columns
+from uadas_core.visualization.base_option_builder import (
+    BaseOptionBuilder,
+    fmt,
+    number_values,
+)
 
 # Maximum distinct categories shown individually before the remainder
 # is grouped into "Other". Chosen as a readability limit, not a
@@ -57,11 +66,47 @@ _BAR_VARIANTS = ("grouped", "paired")
 # greyscale or for a reader who cannot tell the colours apart. Plotly's own names; none needs a
 # colour (a pattern is drawn in its bar's colour), so the core needs no palette.
 _GROUP_PATTERNS = ("", "/", ".", "x", "\\", "-", "|", "+")
+_STRIPES = {
+    "symbol": "rect",
+    "symbolSize": 1,
+    "dashArrayX": [1, 0],
+    "dashArrayY": [2, 4],
+}
+_NO_DECAL = {"symbol": "none"}
+_GROUP_DECALS: tuple[dict[str, Any], ...] = (
+    _NO_DECAL,
+    {**_STRIPES, "rotation": -math.pi / 4},
+    {
+        "symbol": "circle",
+        "symbolSize": 0.6,
+        "dashArrayX": [[4, 4], [0, 4, 4, 0]],
+        "dashArrayY": [4, 0],
+    },
+    {
+        "symbol": "diamond",
+        "symbolSize": 0.8,
+        "dashArrayX": [[6, 6], [0, 6, 6, 0]],
+        "dashArrayY": [6, 0],
+    },
+    {**_STRIPES, "rotation": math.pi / 4},
+    dict(_STRIPES),
+    {**_STRIPES, "rotation": math.pi / 2},
+    {
+        "symbol": "rect",
+        "symbolSize": 0.5,
+        "dashArrayX": [[5, 5], [0, 5, 5, 0]],
+        "dashArrayY": [5, 0],
+    },
+)
+_DECAL_COLOR = "rgba(17, 17, 17, 0.85)"
+_HATCH_DECAL = {**_STRIPES, "rotation": -math.pi / 4, "color": "#707073"}
 
 # The looks a pie chart can take. "donut" is a ring with the total written in the middle (the
 # Tier-1 V25 idiom); the hole is a share of the radius, wide enough for the total to sit inside.
 _PIE_VARIANTS = ("donut",)
 _DONUT_HOLE = 0.6
+_PIE_RADIUS = "60%"
+_DONUT_INNER = "36%"
 
 # A pie grid (the Tier-1 V26 idiom, small multiples): at most this many pies, four to a row, so
 # twelve panels are four columns by three rows. More panels fold into one "Other" pie, the same
@@ -72,6 +117,10 @@ _GRID_COLUMNS = 4
 _GRID_GAP_X = 0.04
 _GRID_GAP_Y = 0.03
 _GRID_TITLE_STRIP = 0.07
+_GRID_TOP = 0.16
+_GRID_BOTTOM = 0.02
+_GRID_SIDE = 0.02
+_GRID_LABEL = 0.06
 
 
 def _bucket_labels(column: pd.Series) -> pd.Series:
@@ -121,7 +170,21 @@ def _fold_into_other(table: pd.DataFrame, limit: int) -> tuple[pd.DataFrame, lis
     return table, names
 
 
-def _stacked_bars(
+@dataclass(frozen=True)
+class _BarShape:
+    categories: list[str]
+    series: list[tuple[str | None, np.ndarray]]
+    incomplete: np.ndarray | None
+    category_title: str
+    value_title: str
+    title: str
+    plain: bool
+    grouped: bool
+    paired: bool
+    whole: bool
+
+
+def _stacked_shape(
     dataframe: pd.DataFrame,
     category_column: str,
     series_column: str,
@@ -129,7 +192,7 @@ def _stacked_bars(
     title: str | None,
     incomplete_from: str | None = None,
     variant: str | None = None,
-) -> go.Figure:
+) -> _BarShape:
     """Stacked columns: one bar per category value, one segment (trace) per series value.
 
     With ``variant="grouped"`` the same traces sit side by side instead (the name stayed because
@@ -199,41 +262,146 @@ def _stacked_bars(
     # One format for every label of the chart, so a pair reads off in the same units: whole numbers
     # when every value is whole, else two decimals.
     whole = bool((table.to_numpy() == table.to_numpy().round()).all())
+    return _BarShape(
+        categories=categories,
+        series=[(name, table[name].to_numpy()) for name in names],
+        incomplete=None if incomplete is None else incomplete.to_numpy(),
+        category_title=category_column,
+        value_title=y_title,
+        title=title or f"{y_title} by {category_column} and {series_column}",
+        plain=False,
+        grouped=grouped,
+        paired=paired,
+        whole=whole,
+    )
+
+
+def _shape_bar(
+    dataframe: pd.DataFrame,
+    category_column: str,
+    value_column: str | None = None,
+    title: str | None = None,
+    series_column: str | None = None,
+    incomplete_from: str | None = None,
+    variant: str | None = None,
+) -> _BarShape:
+    if variant is not None and variant not in _BAR_VARIANTS:
+        raise ServiceError(f"variant {variant!r} is not one of {list(_BAR_VARIANTS)}.")
+    if variant is not None and not series_column:
+        raise ServiceError(
+            f"variant {variant!r} applies to bars with series; give series_column too."
+        )
+    if incomplete_from is not None and not series_column:
+        raise ServiceError(
+            "incomplete_from applies to stacked bars only; give series_column too."
+        )
+    if incomplete_from is not None and variant is not None:
+        raise ServiceError(
+            f"incomplete_from applies to stacked bars only; it cannot be combined "
+            f"with variant {variant!r}."
+        )
+    if series_column:
+        validate_columns(
+            dataframe,
+            category_column,
+            series_column,
+            *([value_column] if value_column else []),
+        )
+        if value_column and not pd.api.types.is_numeric_dtype(dataframe[value_column]):
+            raise ServiceError(
+                f"value_column '{value_column}' must be numeric; "
+                f"has dtype {dataframe[value_column].dtype}."
+            )
+        return _stacked_shape(
+            dataframe,
+            category_column,
+            series_column,
+            value_column,
+            title,
+            incomplete_from,
+            variant=variant,
+        )
+    grouped = _category_totals(dataframe, category_column, value_column)
+    y_title = value_column or "Count"
+    return _BarShape(
+        categories=[str(i) for i in grouped.index],
+        series=[(None, grouped.to_numpy())],
+        incomplete=None,
+        category_title=category_column,
+        value_title=y_title,
+        title=title or f"{y_title} by {category_column}",
+        plain=True,
+        grouped=False,
+        paired=False,
+        whole=False,
+    )
+
+
+def _category_totals(
+    dataframe: pd.DataFrame, category_column: str, value_column: str | None
+) -> pd.Series:
+    if value_column:
+        validate_columns(dataframe, category_column, value_column)
+        if not pd.api.types.is_numeric_dtype(dataframe[value_column]):
+            raise ServiceError(
+                f"value_column '{value_column}' must be numeric; "
+                f"has dtype {dataframe[value_column].dtype}."
+            )
+        grouped = dataframe.groupby(category_column, dropna=False)[value_column].sum()
+        grouped = grouped.sort_values(ascending=False)
+        if len(grouped) > _MAX_CATEGORIES:
+            top = grouped.iloc[: _MAX_CATEGORIES - 1]
+            other_total = grouped.iloc[_MAX_CATEGORIES - 1 :].sum()
+            grouped = pd.concat([top, pd.Series({"Other": other_total})])
+        return grouped
+    validate_columns(dataframe, category_column)
+    return _prepare_category_counts(dataframe[category_column])
+
+
+def _bar_figure(shape: _BarShape) -> go.Figure:
+    if shape.plain:
+        fig = go.Figure(data=[go.Bar(x=shape.categories, y=shape.series[0][1])])
+        fig.update_layout(
+            title=shape.title,
+            xaxis_title=shape.category_title,
+            yaxis_title=shape.value_title,
+        )
+        return fig
     traces = []
-    for index, name in enumerate(names):
-        heights = table[name].to_numpy()
-        if paired:
+    for index, (name, heights) in enumerate(shape.series):
+        if shape.paired:
             bar = go.Bar(
                 name=name,
                 x=heights,
-                y=categories,
+                y=shape.categories,
                 orientation="h",
-                text=[f"{v:,.0f}" if whole else f"{v:,.2f}" for v in heights],
+                text=[f"{v:,.0f}" if shape.whole else f"{v:,.2f}" for v in heights],
                 textposition="outside",
                 # The longest bar ends at the edge of the axis range, so its label would be cut
                 # off at the plot edge.
                 cliponaxis=False,
             )
         else:
-            bar = go.Bar(name=name, x=categories, y=heights)
-        if grouped:
-            shape = _GROUP_PATTERNS[index % len(_GROUP_PATTERNS)]
-            bar.update(marker={"pattern": {"shape": shape}})
+            bar = go.Bar(name=name, x=shape.categories, y=heights)
+        if shape.grouped:
+            pattern = _GROUP_PATTERNS[index % len(_GROUP_PATTERNS)]
+            bar.update(marker={"pattern": {"shape": pattern}})
         traces.append(bar)
-    if incomplete is not None:
-        traces.append(go.Bar(name="Incomplete", x=categories, y=incomplete.to_numpy()))
+    if shape.incomplete is not None:
+        traces.append(go.Bar(name="Incomplete", x=shape.categories, y=shape.incomplete))
     fig = go.Figure(data=traces)
-    fig.update_layout(
-        barmode="group" if grouped else "stack",
-        title=title or f"{y_title} by {category_column} and {series_column}",
-    )
-    if paired:
+    fig.update_layout(barmode="group" if shape.grouped else "stack", title=shape.title)
+    if shape.paired:
         # Horizontal bars start at the bottom of the axis; reading order is from the top.
         fig.update_layout(
-            xaxis_title=y_title, yaxis_title=category_column, yaxis_autorange="reversed"
+            xaxis_title=shape.value_title,
+            yaxis_title=shape.category_title,
+            yaxis_autorange="reversed",
         )
     else:
-        fig.update_layout(xaxis_title=category_column, yaxis_title=y_title)
+        fig.update_layout(
+            xaxis_title=shape.category_title, yaxis_title=shape.value_title
+        )
     return fig
 
 
@@ -262,7 +430,7 @@ class BarChart(BaseChart):
             title: Chart title. Defaults to a description derived from
                 the column(s) used.
             series_column: If given, each bar is stacked from one segment
-                per distinct value of this column (see :func:`_stacked_bars`
+                per distinct value of this column (see :func:`_stacked_shape`
                 for how categories and series are ordered and capped).
             incomplete_from: A value of ``category_column`` (as it is shown on
                 the axis, e.g. ``"2025-12-01"``): that bucket and every later
@@ -287,85 +455,145 @@ class BarChart(BaseChart):
                 together with ``incomplete_from``, or is ``"paired"`` and
                 ``series_column`` does not have exactly two values.
         """
-        if variant is not None and variant not in _BAR_VARIANTS:
-            raise ServiceError(
-                f"variant {variant!r} is not one of {list(_BAR_VARIANTS)}."
-            )
-        if variant is not None and not series_column:
-            raise ServiceError(
-                f"variant {variant!r} applies to bars with series; give series_column too."
-            )
-        if incomplete_from is not None and not series_column:
-            raise ServiceError(
-                "incomplete_from applies to stacked bars only; give series_column too."
-            )
-        if incomplete_from is not None and variant is not None:
-            raise ServiceError(
-                f"incomplete_from applies to stacked bars only; it cannot be combined "
-                f"with variant {variant!r}."
-            )
-        if series_column:
-            validate_columns(
+        return _bar_figure(
+            _shape_bar(
                 dataframe,
                 category_column,
-                series_column,
-                *([value_column] if value_column else []),
-            )
-            if value_column and not pd.api.types.is_numeric_dtype(
-                dataframe[value_column]
-            ):
-                raise ServiceError(
-                    f"value_column '{value_column}' must be numeric; "
-                    f"has dtype {dataframe[value_column].dtype}."
-                )
-            return _stacked_bars(
-                dataframe,
-                category_column,
-                series_column,
                 value_column,
                 title,
+                series_column,
                 incomplete_from,
-                variant=variant,
+                variant,
             )
-        if value_column:
-            validate_columns(dataframe, category_column, value_column)
-            if not pd.api.types.is_numeric_dtype(dataframe[value_column]):
-                raise ServiceError(
-                    f"value_column '{value_column}' must be numeric; "
-                    f"has dtype {dataframe[value_column].dtype}."
-                )
-            grouped = dataframe.groupby(category_column, dropna=False)[
-                value_column
-            ].sum()
-            grouped = grouped.sort_values(ascending=False)
-            if len(grouped) > _MAX_CATEGORIES:
-                top = grouped.iloc[: _MAX_CATEGORIES - 1]
-                other_total = grouped.iloc[_MAX_CATEGORIES - 1 :].sum()
-                grouped = pd.concat([top, pd.Series({"Other": other_total})])
-            y_title = value_column
-        else:
-            validate_columns(dataframe, category_column)
-            grouped = _prepare_category_counts(dataframe[category_column])
-            y_title = "Count"
-
-        fig = go.Figure(
-            data=[go.Bar(x=[str(i) for i in grouped.index], y=grouped.values)]
         )
-        fig.update_layout(
-            title=title or f"{y_title} by {category_column}",
-            xaxis_title=category_column,
-            yaxis_title=y_title,
+
+
+def _decal(index: int) -> dict[str, Any]:
+    pattern = _GROUP_DECALS[index % len(_GROUP_DECALS)]
+    return dict(pattern) if pattern is _NO_DECAL else {**pattern, "color": _DECAL_COLOR}
+
+
+class BarOptionBuilder(BaseOptionBuilder):
+    @classmethod
+    def build_option(
+        cls,
+        dataframe: pd.DataFrame,
+        category_column: str,
+        value_column: str | None = None,
+        title: str | None = None,
+        series_column: str | None = None,
+        incomplete_from: str | None = None,
+        variant: str | None = None,
+    ) -> dict[str, Any]:
+        shape = _shape_bar(
+            dataframe,
+            category_column,
+            value_column,
+            title,
+            series_column,
+            incomplete_from,
+            variant,
         )
-        return fig
+        category_axis: dict[str, Any] = {
+            "type": "category",
+            "name": shape.category_title,
+            "nameLocation": "middle",
+            "nameGap": 30,
+            "data": shape.categories,
+        }
+        value_axis: dict[str, Any] = {
+            "type": "value",
+            "name": shape.value_title,
+            "nameLocation": "middle",
+            "nameGap": 45,
+        }
+        decals = shape.grouped or shape.incomplete is not None
+        series: list[dict[str, Any]] = []
+        for index, (name, heights) in enumerate(shape.series):
+            item: dict[str, Any] = {
+                "type": "bar",
+                "data": number_values(pd.Series(heights)),
+            }
+            if name is not None:
+                item["name"] = name
+            if not shape.plain and not shape.grouped:
+                item["stack"] = "total"
+            if decals:
+                item["itemStyle"] = {
+                    "decal": _decal(index) if shape.grouped else dict(_NO_DECAL)
+                }
+            if shape.paired:
+                item["label"] = {
+                    "show": True,
+                    "position": "right",
+                    "formatter": fmt("thousands" if shape.whole else "fixed2"),
+                }
+            series.append(item)
+        if shape.incomplete is not None:
+            series.append(
+                {
+                    "type": "bar",
+                    "name": "Incomplete",
+                    "stack": "total",
+                    "data": number_values(pd.Series(shape.incomplete)),
+                    "itemStyle": {
+                        "color": "rgba(0, 0, 0, 0)",
+                        "decal": dict(_HATCH_DECAL),
+                    },
+                }
+            )
+        option: dict[str, Any] = {
+            "title": {"text": shape.title},
+            "tooltip": {"trigger": "axis"},
+            "xAxis": category_axis,
+            "yAxis": value_axis,
+            "series": series,
+        }
+        if shape.paired:
+            category_axis.update(inverse=True, nameGap=50)
+            value_axis["nameGap"] = 30
+            option.update(xAxis=value_axis, yAxis=category_axis)
+        if not shape.plain:
+            option["legend"] = {"top": 28}
+        if decals:
+            option["aria"] = {"decal": {"show": True}}
+        return option
 
 
-def _pie_grid(
+@dataclass(frozen=True)
+class _PieShape:
+    labels: list[str]
+    panels: list[tuple[str | None, np.ndarray]]
+    title: str
+    donut: bool
+    total: str | None
+    total_size: int
+    total_label: str
+
+
+def _grid_cells(count: int) -> list[tuple[float, float, float, float]]:
+    columns = min(count, _GRID_COLUMNS)
+    rows = -(-count // columns)
+    cell_width = (1 - (columns - 1) * _GRID_GAP_X) / columns
+    pie_height = (1 - (rows - 1) * _GRID_GAP_Y) / rows - _GRID_TITLE_STRIP
+    cells = []
+    for index in range(count):
+        row, column = divmod(index, columns)
+        left = column * (cell_width + _GRID_GAP_X)
+        top = (
+            1 - _GRID_TITLE_STRIP - row * (_GRID_TITLE_STRIP + pie_height + _GRID_GAP_Y)
+        )
+        cells.append((left, top, cell_width, pie_height))
+    return cells
+
+
+def _pie_grid_shape(
     dataframe: pd.DataFrame,
     category_column: str,
     panel_column: str,
     value_column: str | None,
     title: str | None,
-) -> go.Figure:
+) -> _PieShape:
     """One pie per value of ``panel_column`` (small multiples), at most ``_GRID_COLUMNS`` to a row.
 
     Every pie lists the same slices in the same order, a category a panel has no rows for being a
@@ -397,53 +625,140 @@ def _pie_grid(
     table, slices = _fold_into_other(table, _MAX_CATEGORIES)
     # The transposed table has the panels as columns, so the same fold caps them.
     by_slice, panels = _fold_into_other(table.T, _MAX_PANELS)
-
-    # The cells are placed by hand (in paper fractions) and not with make_subplots: that sets each
-    # panel title at its own 16 px, over the template's type, and puts the first row's titles in
-    # the strip above the plot where the legend sits. Each cell is a strip for the title over the
-    # pie's own domain.
-    columns = min(len(panels), _GRID_COLUMNS)
-    rows = -(-len(panels) // columns)
-    cell_width = (1 - (columns - 1) * _GRID_GAP_X) / columns
-    pie_height = (1 - (rows - 1) * _GRID_GAP_Y) / rows - _GRID_TITLE_STRIP
-    fig = go.Figure()
-    for index, panel in enumerate(panels):
-        row, column = divmod(index, columns)
-        left = column * (cell_width + _GRID_GAP_X)
-        top = (
-            1 - _GRID_TITLE_STRIP - row * (_GRID_TITLE_STRIP + pie_height + _GRID_GAP_Y)
-        )
-        fig.add_trace(
-            go.Pie(
-                name=panel,
-                labels=slices,
-                values=by_slice.loc[slices, panel].to_numpy(),
-                sort=False,
-                textinfo="none",
-                showlegend=index == 0,
-                # Clamped into [0, 1]: the bottom row's lower edge is 0 in exact arithmetic but comes out as
-                # -5.6e-17 for some panel counts (4 and 5 do it), and Plotly rejects a domain outside [0, 1]
-                # with a ValueError, so the whole chart failed to build (found by CI.3's gold-set build probe).
-                domain={
-                    "x": [max(0.0, left), min(1.0, left + cell_width)],
-                    "y": [max(0.0, top - pie_height), min(1.0, top)],
-                },
-            )
-        )
-        fig.add_annotation(
-            x=left + cell_width / 2,
-            y=top,
-            xref="paper",
-            yref="paper",
-            xanchor="center",
-            yanchor="bottom",
-            yshift=2,
-            showarrow=False,
-            text=html.escape(panel, quote=False),
-        )
-    fig.update_layout(
-        title=title or f"Distribution of {category_column} by {panel_column}"
+    return _PieShape(
+        labels=slices,
+        panels=[(panel, by_slice.loc[slices, panel].to_numpy()) for panel in panels],
+        title=title or f"Distribution of {category_column} by {panel_column}",
+        donut=False,
+        total=None,
+        total_size=0,
+        total_label="",
     )
+
+
+def _shape_pie(
+    dataframe: pd.DataFrame,
+    category_column: str,
+    value_column: str | None = None,
+    title: str | None = None,
+    variant: str | None = None,
+    panel_column: str | None = None,
+) -> _PieShape:
+    if variant is not None and variant not in _PIE_VARIANTS:
+        raise ServiceError(f"variant {variant!r} is not one of {list(_PIE_VARIANTS)}.")
+    if panel_column:
+        if variant is not None:
+            raise ServiceError(
+                f"variant {variant!r} is one pie with its total in the middle; it "
+                f"cannot be combined with panel_column."
+            )
+        if panel_column == category_column:
+            raise ServiceError(
+                f"panel_column must differ from category_column; both are "
+                f"'{category_column}'."
+            )
+        validate_columns(
+            dataframe,
+            category_column,
+            panel_column,
+            *([value_column] if value_column else []),
+        )
+        if value_column and not pd.api.types.is_numeric_dtype(dataframe[value_column]):
+            raise ServiceError(
+                f"value_column '{value_column}' must be numeric; "
+                f"has dtype {dataframe[value_column].dtype}."
+            )
+        return _pie_grid_shape(
+            dataframe, category_column, panel_column, value_column, title
+        )
+    grouped = _category_totals(dataframe, category_column, value_column)
+    total: str | None = None
+    size = 0
+    if variant == "donut":
+        if (grouped < 0).any():
+            # A ring has no segment for a negative value, so the total in the middle would
+            # disagree with it.
+            raise ServiceError(
+                "variant 'donut' cannot show negative values; the ring has no segment "
+                "for one."
+            )
+        amount = float(grouped.sum())
+        # float.is_integer, not round(): round() raises on an infinite total.
+        total = f"{amount:,.0f}" if amount.is_integer() else f"{amount:,.2f}"
+        # A long total would spill out of the hole at full size: step the size down by length.
+        size = 16 if len(total) <= 10 else 12
+    return _PieShape(
+        labels=[str(i) for i in grouped.index],
+        panels=[(None, grouped.to_numpy())],
+        title=title or f"Distribution of {category_column}",
+        donut=variant == "donut",
+        total=total,
+        total_size=size,
+        total_label=value_column or "Count",
+    )
+
+
+def _pie_figure(shape: _PieShape) -> go.Figure:
+    if shape.panels[0][0] is not None:
+        # The cells are placed by hand (in paper fractions) and not with make_subplots: that sets each
+        # panel title at its own 16 px, over the template's type, and puts the first row's titles in
+        # the strip above the plot where the legend sits. Each cell is a strip for the title over the
+        # pie's own domain.
+        fig = go.Figure()
+        cells = _grid_cells(len(shape.panels))
+        for index, ((panel, values), (left, top, width, height)) in enumerate(
+            zip(shape.panels, cells, strict=True)
+        ):
+            fig.add_trace(
+                go.Pie(
+                    name=panel,
+                    labels=shape.labels,
+                    values=values,
+                    sort=False,
+                    textinfo="none",
+                    showlegend=index == 0,
+                    # Clamped into [0, 1]: the bottom row's lower edge is 0 in exact arithmetic but comes out as
+                    # -5.6e-17 for some panel counts (4 and 5 do it), and Plotly rejects a domain outside [0, 1]
+                    # with a ValueError, so the whole chart failed to build (found by CI.3's gold-set build probe).
+                    domain={
+                        "x": [max(0.0, left), min(1.0, left + width)],
+                        "y": [max(0.0, top - height), min(1.0, top)],
+                    },
+                )
+            )
+            fig.add_annotation(
+                x=left + width / 2,
+                y=top,
+                xref="paper",
+                yref="paper",
+                xanchor="center",
+                yanchor="bottom",
+                yshift=2,
+                showarrow=False,
+                text=html.escape(str(panel), quote=False),
+            )
+        fig.update_layout(title=shape.title)
+        return fig
+    pie = go.Pie(labels=shape.labels, values=shape.panels[0][1])
+    fig = go.Figure(data=[pie])
+    fig.update_layout(title=shape.title)
+    if shape.donut:
+        fig.update_traces(hole=_DONUT_HOLE)
+        fig.update_layout(
+            annotations=[
+                {
+                    "x": 0.5,
+                    "y": 0.5,
+                    "xref": "paper",
+                    "yref": "paper",
+                    "showarrow": False,
+                    "text": (
+                        f'<span style="font-size:{shape.total_size}px"><b>{shape.total}</b></span><br>'
+                        f"{html.escape(shape.total_label, quote=False)}"
+                    ),
+                }
+            ]
+        )
     return fig
 
 
@@ -463,7 +778,7 @@ class PieChart(BaseChart):
         """Build a pie chart. See :meth:`BarChart.build` for parameter semantics — identical.
 
         ``panel_column`` draws one pie per value of that column, in a grid of at most four pies
-        to a row (see :func:`_pie_grid`): small multiples, to compare how the slices divide in each
+        to a row (see :func:`_pie_grid_shape`): small multiples, to compare how the slices divide in each
         group. Every pie has the same slices, so one category is one colour in all of them and one
         legend serves the grid.
 
@@ -478,86 +793,92 @@ class PieChart(BaseChart):
                 :data:`_PIE_VARIANTS`, or ``panel_column`` is ``category_column`` or is
                 combined with ``variant`` (a donut is one pie with its total in the middle).
         """
-        if variant is not None and variant not in _PIE_VARIANTS:
-            raise ServiceError(
-                f"variant {variant!r} is not one of {list(_PIE_VARIANTS)}."
+        return _pie_figure(
+            _shape_pie(
+                dataframe, category_column, value_column, title, variant, panel_column
             )
-        if panel_column:
-            if variant is not None:
-                raise ServiceError(
-                    f"variant {variant!r} is one pie with its total in the middle; it "
-                    f"cannot be combined with panel_column."
-                )
-            if panel_column == category_column:
-                raise ServiceError(
-                    f"panel_column must differ from category_column; both are "
-                    f"'{category_column}'."
-                )
-            validate_columns(
-                dataframe,
-                category_column,
-                panel_column,
-                *([value_column] if value_column else []),
-            )
-            if value_column and not pd.api.types.is_numeric_dtype(
-                dataframe[value_column]
-            ):
-                raise ServiceError(
-                    f"value_column '{value_column}' must be numeric; "
-                    f"has dtype {dataframe[value_column].dtype}."
-                )
-            return _pie_grid(
-                dataframe, category_column, panel_column, value_column, title
-            )
-        if value_column:
-            validate_columns(dataframe, category_column, value_column)
-            if not pd.api.types.is_numeric_dtype(dataframe[value_column]):
-                raise ServiceError(
-                    f"value_column '{value_column}' must be numeric; "
-                    f"has dtype {dataframe[value_column].dtype}."
-                )
-            grouped = dataframe.groupby(category_column, dropna=False)[
-                value_column
-            ].sum()
-            grouped = grouped.sort_values(ascending=False)
-            if len(grouped) > _MAX_CATEGORIES:
-                top = grouped.iloc[: _MAX_CATEGORIES - 1]
-                other_total = grouped.iloc[_MAX_CATEGORIES - 1 :].sum()
-                grouped = pd.concat([top, pd.Series({"Other": other_total})])
-        else:
-            validate_columns(dataframe, category_column)
-            grouped = _prepare_category_counts(dataframe[category_column])
+        )
 
-        pie = go.Pie(labels=[str(i) for i in grouped.index], values=grouped.values)
-        fig = go.Figure(data=[pie])
-        fig.update_layout(title=title or f"Distribution of {category_column}")
-        if variant == "donut":
-            if (grouped < 0).any():
-                # A ring has no segment for a negative value, so the total in the middle would
-                # disagree with it.
-                raise ServiceError(
-                    "variant 'donut' cannot show negative values; the ring has no segment "
-                    "for one."
-                )
-            total = float(grouped.sum())
-            # float.is_integer, not round(): round() raises on an infinite total.
-            shown = f"{total:,.0f}" if total.is_integer() else f"{total:,.2f}"
-            fig.update_traces(hole=_DONUT_HOLE)
-            # A long total would spill out of the hole at full size: step the size down by length.
-            size = 16 if len(shown) <= 10 else 12
-            fig.update_layout(
-                annotations=[
+
+def _percent(fraction: float) -> str:
+    return f"{fraction * 100:.2f}%"
+
+
+def _pie_items(labels: list[str], values: np.ndarray) -> list[dict[str, Any]]:
+    return [
+        {"name": label, "value": value}
+        for label, value in zip(labels, number_values(pd.Series(values)), strict=True)
+    ]
+
+
+class PieOptionBuilder(BaseOptionBuilder):
+    @classmethod
+    def build_option(
+        cls,
+        dataframe: pd.DataFrame,
+        category_column: str,
+        value_column: str | None = None,
+        title: str | None = None,
+        variant: str | None = None,
+        panel_column: str | None = None,
+    ) -> dict[str, Any]:
+        shape = _shape_pie(
+            dataframe, category_column, value_column, title, variant, panel_column
+        )
+        titles: list[dict[str, Any]] = [{"text": shape.title}]
+        series: list[dict[str, Any]] = []
+        if shape.panels[0][0] is not None:
+            span = 1 - _GRID_TOP - _GRID_BOTTOM
+            for (panel, values), (left, top, width, height) in zip(
+                shape.panels, _grid_cells(len(shape.panels)), strict=True
+            ):
+                x = _GRID_SIDE + (left + width / 2) * (1 - 2 * _GRID_SIDE)
+                centre = _GRID_TOP + (1 - (top - height / 2)) * span
+                titles.append(
                     {
-                        "x": 0.5,
-                        "y": 0.5,
-                        "xref": "paper",
-                        "yref": "paper",
-                        "showarrow": False,
-                        "text": (
-                            f'<span style="font-size:{size}px"><b>{shown}</b></span><br>'
-                            f"{html.escape(value_column or 'Count', quote=False)}"
-                        ),
+                        "text": panel,
+                        "left": _percent(x),
+                        "top": _percent(_GRID_TOP + (1 - top) * span - _GRID_LABEL),
+                        "textAlign": "center",
                     }
-                ]
-            )
-        return fig
+                )
+                series.append(
+                    {
+                        "type": "pie",
+                        "name": panel,
+                        "center": [_percent(x), _percent(centre)],
+                        "radius": _percent(height * span * 0.85),
+                        "label": {"show": False},
+                        "data": _pie_items(shape.labels, values),
+                    }
+                )
+        else:
+            item: dict[str, Any] = {
+                "type": "pie",
+                "radius": _PIE_RADIUS,
+                "percentPrecision": 1,
+                "label": {"formatter": "{d}%"},
+                "data": _pie_items(shape.labels, shape.panels[0][1]),
+            }
+            if shape.donut:
+                item["radius"] = [_DONUT_INNER, _PIE_RADIUS]
+                titles.append(
+                    {
+                        "text": shape.total,
+                        "subtext": shape.total_label,
+                        "left": "center",
+                        "top": "middle",
+                        "itemGap": 2,
+                        "textStyle": {
+                            "fontSize": shape.total_size,
+                            "fontWeight": "bold",
+                        },
+                    }
+                )
+            series.append(item)
+        return {
+            "title": titles[0] if len(titles) == 1 else titles,
+            "tooltip": {"trigger": "item"},
+            "legend": {"top": 28},
+            "series": series,
+        }

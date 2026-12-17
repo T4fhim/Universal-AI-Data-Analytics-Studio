@@ -401,7 +401,11 @@ def _option(
     try:
         option = builder.build_option(frame, **spec)
         if title:
-            option["title"] = {**option.get("title", {}), "text": title}
+            titles = option.get("title", {})
+            if isinstance(titles, list):
+                option["title"] = [{**titles[0], "text": title}, *titles[1:]]
+            else:
+                option["title"] = {**titles, "text": title}
         validate_option(option)
         encoded = json.dumps(option, allow_nan=False)
     except (ServiceError, ValueError, KeyError, TypeError) as error:

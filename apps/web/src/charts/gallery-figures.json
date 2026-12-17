@@ -25428,6 +25428,493 @@
   }
  },
  "options": {
+  "bar": {
+   "series": [
+    {
+     "data": [
+      82853.87,
+      81165.93,
+      71745.33,
+      67547.25
+     ],
+     "type": "bar"
+    }
+   ],
+   "title": {
+    "text": "revenue by region"
+   },
+   "tooltip": {
+    "trigger": "axis"
+   },
+   "xAxis": {
+    "data": [
+     "West",
+     "East",
+     "South",
+     "North"
+    ],
+    "name": "region",
+    "nameGap": 30,
+    "nameLocation": "middle",
+    "type": "category"
+   },
+   "yAxis": {
+    "name": "revenue",
+    "nameGap": 45,
+    "nameLocation": "middle",
+    "type": "value"
+   }
+  },
+  "bar_grouped": {
+   "aria": {
+    "decal": {
+     "show": true
+    }
+   },
+   "legend": {
+    "top": 28
+   },
+   "series": [
+    {
+     "data": [
+      25995.47,
+      12705.96,
+      11756.869999999999,
+      17612.63
+     ],
+     "itemStyle": {
+      "decal": {
+       "symbol": "none"
+      }
+     },
+     "name": "Partner",
+     "type": "bar"
+    },
+    {
+     "data": [
+      26996.899999999998,
+      18135.64,
+      29943.9,
+      30753.82
+     ],
+     "itemStyle": {
+      "decal": {
+       "color": "rgba(17, 17, 17, 0.85)",
+       "dashArrayX": [
+        1,
+        0
+       ],
+       "dashArrayY": [
+        2,
+        4
+       ],
+       "rotation": -0.7853981633974483,
+       "symbol": "rect",
+       "symbolSize": 1
+      }
+     },
+     "name": "Retail",
+     "type": "bar"
+    },
+    {
+     "data": [
+      28173.56,
+      36705.65,
+      30044.56,
+      34487.42
+     ],
+     "itemStyle": {
+      "decal": {
+       "color": "rgba(17, 17, 17, 0.85)",
+       "dashArrayX": [
+        [
+         4,
+         4
+        ],
+        [
+         0,
+         4,
+         4,
+         0
+        ]
+       ],
+       "dashArrayY": [
+        4,
+        0
+       ],
+       "symbol": "circle",
+       "symbolSize": 0.6
+      }
+     },
+     "name": "Web",
+     "type": "bar"
+    }
+   ],
+   "title": {
+    "text": "revenue by region and channel"
+   },
+   "tooltip": {
+    "trigger": "axis"
+   },
+   "xAxis": {
+    "data": [
+     "East",
+     "North",
+     "South",
+     "West"
+    ],
+    "name": "region",
+    "nameGap": 30,
+    "nameLocation": "middle",
+    "type": "category"
+   },
+   "yAxis": {
+    "name": "revenue",
+    "nameGap": 45,
+    "nameLocation": "middle",
+    "type": "value"
+   }
+  },
+  "bar_paired": {
+   "aria": {
+    "decal": {
+     "show": true
+    }
+   },
+   "legend": {
+    "top": 28
+   },
+   "series": [
+    {
+     "data": [
+      710.0,
+      820.0,
+      640.0,
+      560.0
+     ],
+     "itemStyle": {
+      "decal": {
+       "symbol": "none"
+      }
+     },
+     "label": {
+      "formatter": {
+       "$fmt": "fixed2"
+      },
+      "position": "right",
+      "show": true
+     },
+     "name": "2024",
+     "type": "bar"
+    },
+    {
+     "data": [
+      627.1,
+      778.2,
+      655.1,
+      641.5
+     ],
+     "itemStyle": {
+      "decal": {
+       "color": "rgba(17, 17, 17, 0.85)",
+       "dashArrayX": [
+        1,
+        0
+       ],
+       "dashArrayY": [
+        2,
+        4
+       ],
+       "rotation": -0.7853981633974483,
+       "symbol": "rect",
+       "symbolSize": 1
+      }
+     },
+     "label": {
+      "formatter": {
+       "$fmt": "fixed2"
+      },
+      "position": "right",
+      "show": true
+     },
+     "name": "2025",
+     "type": "bar"
+    }
+   ],
+   "title": {
+    "text": "revenue by region and year"
+   },
+   "tooltip": {
+    "trigger": "axis"
+   },
+   "xAxis": {
+    "name": "revenue",
+    "nameGap": 30,
+    "nameLocation": "middle",
+    "type": "value"
+   },
+   "yAxis": {
+    "data": [
+     "East",
+     "North",
+     "South",
+     "West"
+    ],
+    "inverse": true,
+    "name": "region",
+    "nameGap": 50,
+    "nameLocation": "middle",
+    "type": "category"
+   }
+  },
+  "bar_stacked": {
+   "legend": {
+    "top": 28
+   },
+   "series": [
+    {
+     "data": [
+      250.9,
+      275.6,
+      288.9,
+      278.5,
+      341.5,
+      219.4,
+      314.0,
+      294.4,
+      337.3,
+      349.8,
+      313.5,
+      333.4
+     ],
+     "name": "Partner",
+     "stack": "total",
+     "type": "bar"
+    },
+    {
+     "data": [
+      566.9,
+      488.0,
+      582.8,
+      608.3,
+      546.1,
+      551.9,
+      599.6,
+      553.9,
+      690.8,
+      549.8,
+      615.7,
+      663.2
+     ],
+     "name": "Retail",
+     "stack": "total",
+     "type": "bar"
+    },
+    {
+     "data": [
+      872.4,
+      965.4,
+      994.6,
+      975.0,
+      975.3,
+      988.0,
+      1052.0,
+      1020.8,
+      1170.0,
+      1144.8,
+      1219.3,
+      1304.7
+     ],
+     "name": "Web",
+     "stack": "total",
+     "type": "bar"
+    }
+   ],
+   "title": {
+    "text": "revenue by month and channel"
+   },
+   "tooltip": {
+    "trigger": "axis"
+   },
+   "xAxis": {
+    "data": [
+     "2025-01-01",
+     "2025-02-01",
+     "2025-03-01",
+     "2025-04-01",
+     "2025-05-01",
+     "2025-06-01",
+     "2025-07-01",
+     "2025-08-01",
+     "2025-09-01",
+     "2025-10-01",
+     "2025-11-01",
+     "2025-12-01"
+    ],
+    "name": "month",
+    "nameGap": 30,
+    "nameLocation": "middle",
+    "type": "category"
+   },
+   "yAxis": {
+    "name": "revenue",
+    "nameGap": 45,
+    "nameLocation": "middle",
+    "type": "value"
+   }
+  },
+  "bar_stacked_incomplete": {
+   "aria": {
+    "decal": {
+     "show": true
+    }
+   },
+   "legend": {
+    "top": 28
+   },
+   "series": [
+    {
+     "data": [
+      250.9,
+      275.6,
+      288.9,
+      278.5,
+      341.5,
+      219.4,
+      314.0,
+      294.4,
+      337.3,
+      349.8,
+      313.5,
+      0.0
+     ],
+     "itemStyle": {
+      "decal": {
+       "symbol": "none"
+      }
+     },
+     "name": "Partner",
+     "stack": "total",
+     "type": "bar"
+    },
+    {
+     "data": [
+      566.9,
+      488.0,
+      582.8,
+      608.3,
+      546.1,
+      551.9,
+      599.6,
+      553.9,
+      690.8,
+      549.8,
+      615.7,
+      0.0
+     ],
+     "itemStyle": {
+      "decal": {
+       "symbol": "none"
+      }
+     },
+     "name": "Retail",
+     "stack": "total",
+     "type": "bar"
+    },
+    {
+     "data": [
+      872.4,
+      965.4,
+      994.6,
+      975.0,
+      975.3,
+      988.0,
+      1052.0,
+      1020.8,
+      1170.0,
+      1144.8,
+      1219.3,
+      0.0
+     ],
+     "itemStyle": {
+      "decal": {
+       "symbol": "none"
+      }
+     },
+     "name": "Web",
+     "stack": "total",
+     "type": "bar"
+    },
+    {
+     "data": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      2301.3
+     ],
+     "itemStyle": {
+      "color": "rgba(0, 0, 0, 0)",
+      "decal": {
+       "color": "#707073",
+       "dashArrayX": [
+        1,
+        0
+       ],
+       "dashArrayY": [
+        2,
+        4
+       ],
+       "rotation": -0.7853981633974483,
+       "symbol": "rect",
+       "symbolSize": 1
+      }
+     },
+     "name": "Incomplete",
+     "stack": "total",
+     "type": "bar"
+    }
+   ],
+   "title": {
+    "text": "revenue by month and channel"
+   },
+   "tooltip": {
+    "trigger": "axis"
+   },
+   "xAxis": {
+    "data": [
+     "2025-01-01",
+     "2025-02-01",
+     "2025-03-01",
+     "2025-04-01",
+     "2025-05-01",
+     "2025-06-01",
+     "2025-07-01",
+     "2025-08-01",
+     "2025-09-01",
+     "2025-10-01",
+     "2025-11-01",
+     "2025-12-01"
+    ],
+    "name": "month",
+    "nameGap": 30,
+    "nameLocation": "middle",
+    "type": "category"
+   },
+   "yAxis": {
+    "name": "revenue",
+    "nameGap": 45,
+    "nameLocation": "middle",
+    "type": "value"
+   }
+  },
   "candlestick": {
    "axisPointer": {
     "link": [
@@ -26767,6 +27254,491 @@
      "type": "value"
     }
    ]
+  },
+  "pie": {
+   "legend": {
+    "top": 28
+   },
+   "series": [
+    {
+     "data": [
+      {
+       "name": "Web",
+       "value": 129411.19
+      },
+      {
+       "name": "Retail",
+       "value": 105830.26
+      },
+      {
+       "name": "Partner",
+       "value": 68070.93
+      }
+     ],
+     "label": {
+      "formatter": "{d}%"
+     },
+     "percentPrecision": 1,
+     "radius": "60%",
+     "type": "pie"
+    }
+   ],
+   "title": {
+    "text": "Distribution of channel"
+   },
+   "tooltip": {
+    "trigger": "item"
+   }
+  },
+  "pie_donut": {
+   "legend": {
+    "top": 28
+   },
+   "series": [
+    {
+     "data": [
+      {
+       "name": "Web",
+       "value": 129411.19
+      },
+      {
+       "name": "Retail",
+       "value": 105830.26
+      },
+      {
+       "name": "Partner",
+       "value": 68070.93
+      }
+     ],
+     "label": {
+      "formatter": "{d}%"
+     },
+     "percentPrecision": 1,
+     "radius": [
+      "36%",
+      "60%"
+     ],
+     "type": "pie"
+    }
+   ],
+   "title": [
+    {
+     "text": "Distribution of channel"
+    },
+    {
+     "itemGap": 2,
+     "left": "center",
+     "subtext": "revenue",
+     "text": "303,312.38",
+     "textStyle": {
+      "fontSize": 16,
+      "fontWeight": "bold"
+     },
+     "top": "middle"
+    }
+   ],
+   "tooltip": {
+    "trigger": "item"
+   }
+  },
+  "pie_grid": {
+   "legend": {
+    "top": 28
+   },
+   "series": [
+    {
+     "center": [
+      "12.56%",
+      "31.72%"
+     ],
+     "data": [
+      {
+       "name": "Partner",
+       "value": 250.9
+      },
+      {
+       "name": "Retail",
+       "value": 566.9
+      },
+      {
+       "name": "Web",
+       "value": 872.4
+      }
+     ],
+     "label": {
+      "show": false
+     },
+     "name": "2025-01-01",
+     "radius": "16.96%",
+     "type": "pie"
+    },
+    {
+     "center": [
+      "37.52%",
+      "31.72%"
+     ],
+     "data": [
+      {
+       "name": "Partner",
+       "value": 275.6
+      },
+      {
+       "name": "Retail",
+       "value": 488.0
+      },
+      {
+       "name": "Web",
+       "value": 965.4
+      }
+     ],
+     "label": {
+      "show": false
+     },
+     "name": "2025-02-01",
+     "radius": "16.96%",
+     "type": "pie"
+    },
+    {
+     "center": [
+      "62.48%",
+      "31.72%"
+     ],
+     "data": [
+      {
+       "name": "Partner",
+       "value": 288.9
+      },
+      {
+       "name": "Retail",
+       "value": 582.8
+      },
+      {
+       "name": "Web",
+       "value": 994.6
+      }
+     ],
+     "label": {
+      "show": false
+     },
+     "name": "2025-03-01",
+     "radius": "16.96%",
+     "type": "pie"
+    },
+    {
+     "center": [
+      "87.44%",
+      "31.72%"
+     ],
+     "data": [
+      {
+       "name": "Partner",
+       "value": 278.5
+      },
+      {
+       "name": "Retail",
+       "value": 608.3
+      },
+      {
+       "name": "Web",
+       "value": 975.0
+      }
+     ],
+     "label": {
+      "show": false
+     },
+     "name": "2025-04-01",
+     "radius": "16.96%",
+     "type": "pie"
+    },
+    {
+     "center": [
+      "12.56%",
+      "59.87%"
+     ],
+     "data": [
+      {
+       "name": "Partner",
+       "value": 341.5
+      },
+      {
+       "name": "Retail",
+       "value": 546.1
+      },
+      {
+       "name": "Web",
+       "value": 975.3
+      }
+     ],
+     "label": {
+      "show": false
+     },
+     "name": "2025-05-01",
+     "radius": "16.96%",
+     "type": "pie"
+    },
+    {
+     "center": [
+      "37.52%",
+      "59.87%"
+     ],
+     "data": [
+      {
+       "name": "Partner",
+       "value": 219.4
+      },
+      {
+       "name": "Retail",
+       "value": 551.9
+      },
+      {
+       "name": "Web",
+       "value": 988.0
+      }
+     ],
+     "label": {
+      "show": false
+     },
+     "name": "2025-06-01",
+     "radius": "16.96%",
+     "type": "pie"
+    },
+    {
+     "center": [
+      "62.48%",
+      "59.87%"
+     ],
+     "data": [
+      {
+       "name": "Partner",
+       "value": 314.0
+      },
+      {
+       "name": "Retail",
+       "value": 599.6
+      },
+      {
+       "name": "Web",
+       "value": 1052.0
+      }
+     ],
+     "label": {
+      "show": false
+     },
+     "name": "2025-07-01",
+     "radius": "16.96%",
+     "type": "pie"
+    },
+    {
+     "center": [
+      "87.44%",
+      "59.87%"
+     ],
+     "data": [
+      {
+       "name": "Partner",
+       "value": 294.4
+      },
+      {
+       "name": "Retail",
+       "value": 553.9
+      },
+      {
+       "name": "Web",
+       "value": 1020.8
+      }
+     ],
+     "label": {
+      "show": false
+     },
+     "name": "2025-08-01",
+     "radius": "16.96%",
+     "type": "pie"
+    },
+    {
+     "center": [
+      "12.56%",
+      "88.02%"
+     ],
+     "data": [
+      {
+       "name": "Partner",
+       "value": 337.3
+      },
+      {
+       "name": "Retail",
+       "value": 690.8
+      },
+      {
+       "name": "Web",
+       "value": 1170.0
+      }
+     ],
+     "label": {
+      "show": false
+     },
+     "name": "2025-09-01",
+     "radius": "16.96%",
+     "type": "pie"
+    },
+    {
+     "center": [
+      "37.52%",
+      "88.02%"
+     ],
+     "data": [
+      {
+       "name": "Partner",
+       "value": 349.8
+      },
+      {
+       "name": "Retail",
+       "value": 549.8
+      },
+      {
+       "name": "Web",
+       "value": 1144.8
+      }
+     ],
+     "label": {
+      "show": false
+     },
+     "name": "2025-10-01",
+     "radius": "16.96%",
+     "type": "pie"
+    },
+    {
+     "center": [
+      "62.48%",
+      "88.02%"
+     ],
+     "data": [
+      {
+       "name": "Partner",
+       "value": 313.5
+      },
+      {
+       "name": "Retail",
+       "value": 615.7
+      },
+      {
+       "name": "Web",
+       "value": 1219.3
+      }
+     ],
+     "label": {
+      "show": false
+     },
+     "name": "2025-11-01",
+     "radius": "16.96%",
+     "type": "pie"
+    },
+    {
+     "center": [
+      "87.44%",
+      "88.02%"
+     ],
+     "data": [
+      {
+       "name": "Partner",
+       "value": 333.4
+      },
+      {
+       "name": "Retail",
+       "value": 663.2
+      },
+      {
+       "name": "Web",
+       "value": 1304.7
+      }
+     ],
+     "label": {
+      "show": false
+     },
+     "name": "2025-12-01",
+     "radius": "16.96%",
+     "type": "pie"
+    }
+   ],
+   "title": [
+    {
+     "text": "Distribution of channel by month"
+    },
+    {
+     "left": "12.56%",
+     "text": "2025-01-01",
+     "textAlign": "center",
+     "top": "15.74%"
+    },
+    {
+     "left": "37.52%",
+     "text": "2025-02-01",
+     "textAlign": "center",
+     "top": "15.74%"
+    },
+    {
+     "left": "62.48%",
+     "text": "2025-03-01",
+     "textAlign": "center",
+     "top": "15.74%"
+    },
+    {
+     "left": "87.44%",
+     "text": "2025-04-01",
+     "textAlign": "center",
+     "top": "15.74%"
+    },
+    {
+     "left": "12.56%",
+     "text": "2025-05-01",
+     "textAlign": "center",
+     "top": "43.89%"
+    },
+    {
+     "left": "37.52%",
+     "text": "2025-06-01",
+     "textAlign": "center",
+     "top": "43.89%"
+    },
+    {
+     "left": "62.48%",
+     "text": "2025-07-01",
+     "textAlign": "center",
+     "top": "43.89%"
+    },
+    {
+     "left": "87.44%",
+     "text": "2025-08-01",
+     "textAlign": "center",
+     "top": "43.89%"
+    },
+    {
+     "left": "12.56%",
+     "text": "2025-09-01",
+     "textAlign": "center",
+     "top": "72.05%"
+    },
+    {
+     "left": "37.52%",
+     "text": "2025-10-01",
+     "textAlign": "center",
+     "top": "72.05%"
+    },
+    {
+     "left": "62.48%",
+     "text": "2025-11-01",
+     "textAlign": "center",
+     "top": "72.05%"
+    },
+    {
+     "left": "87.44%",
+     "text": "2025-12-01",
+     "textAlign": "center",
+     "top": "72.05%"
+    }
+   ],
+   "tooltip": {
+    "trigger": "item"
+   }
   }
  },
  "references": {

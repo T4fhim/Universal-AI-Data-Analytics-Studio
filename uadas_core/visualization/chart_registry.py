@@ -36,7 +36,12 @@ from uadas_core.visualization.advanced_charts import (
 )
 from uadas_core.visualization.base_chart import BaseChart
 from uadas_core.visualization.base_option_builder import BaseOptionBuilder
-from uadas_core.visualization.categorical_charts import BarChart, PieChart
+from uadas_core.visualization.categorical_charts import (
+    BarChart,
+    BarOptionBuilder,
+    PieChart,
+    PieOptionBuilder,
+)
 from uadas_core.visualization.chart_fit import (
     Bounds,
     ChartFit,
@@ -302,7 +307,7 @@ def _register_builtins() -> None:
                     Slot("category_column", _LEVELS, distinct=Bounds(2, None, 3, 15)),
                     Slot("value_column", _MEASURE, required=False),
                 ),
-                _PLOTLY,
+                _ECHARTS_FIRST,
                 min_rows=2,
                 encoding=Encoding.LENGTH,
                 variants=(
@@ -340,6 +345,7 @@ def _register_builtins() -> None:
                     ),
                 ),
             ),
+            option_builder=BarOptionBuilder,
         ),
     )
     register_chart(
@@ -357,7 +363,7 @@ def _register_builtins() -> None:
                     Slot("category_column", _LEVELS, distinct=Bounds(2, 6, 2, 5)),
                     Slot("value_column", _MEASURE, required=False, needs=_A_SHARE),
                 ),
-                _PLOTLY,
+                _ECHARTS_FIRST,
                 min_rows=2,
                 encoding=Encoding.ANGLE,
                 variants=(
@@ -370,6 +376,7 @@ def _register_builtins() -> None:
                     ),
                 ),
             ),
+            option_builder=PieOptionBuilder,
         ),
     )
     register_chart(
