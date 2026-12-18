@@ -323,6 +323,26 @@ test('a refused accept is shown, and the button keeps focus', async ({ page }) =
   expect(results.violations.map(({ id }) => id)).toEqual([])
 })
 
+test('an accepted chart falls back to Plotly when the ECharts chunk cannot load', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  let aborted = 0
+  await page.route(/echarts-bundle|\.vite\/deps\/echarts/, (route) => {
+    aborted += 1
+    return route.abort()
+  })
+  await fakeApi(page)
+  await uploadAndOpenVisualize(page)
+  await page.getByRole('button', { name: 'Add chart: Bar chart of region, revenue' }).click()
+  const chart = page.getByRole('region', { name: 'Bar chart of region, revenue', exact: true })
+  await expect(chart.locator('.main-svg').first()).toBeVisible()
+  await expect(chart.locator('.chart-note')).toHaveText(/fallback/i)
+  await expect(chart.locator('canvas')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Suggested charts', exact: true }).getByRole('listitem')).toHaveCount(3)
+  expect(aborted).toBeGreaterThan(0)
+  expect(errors).toEqual([])
+})
+
 test('turned off, the shelf says so and follows no job', async ({ page }) => {
   const calls = await fakeApi(page, { disabled: true })
   await uploadAndOpenVisualize(page)

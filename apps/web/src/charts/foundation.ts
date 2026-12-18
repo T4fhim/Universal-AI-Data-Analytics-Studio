@@ -34,7 +34,7 @@ const FALLBACK: Figure = {
 
 // `single` is the same chart with one series: swapping to it re-draws an existing chart with *fewer* series, which
 // is what exposes ECharts' merge-into-the-old-instance trap (a merged chart would still have both).
-export type FoundationVariant = 'ok' | 'single' | 'broken' | 'broken-no-fallback'
+export type FoundationVariant = 'ok' | 'single' | 'broken' | 'broken-no-fallback' | 'crashes' | 'unknown-series'
 
 // `broken` holds a formatter name the SPA does not implement, so the reviver refuses it: the render-failure
 // half of the fallback ladder (the other half, the chunk not loading, is injected by the test at the network).
@@ -44,7 +44,11 @@ export function foundationPayload(variant: FoundationVariant = 'ok'): ChartPaylo
       ? OPTION
       : variant === 'single'
         ? { ...OPTION, legend: { data: ['Visits'] }, series: OPTION.series.slice(0, 1) }
-        : { ...OPTION, yAxis: { type: 'value', axisLabel: { formatter: { $fmt: 'no_such_formatter' } } } }
+        : variant === 'crashes'
+          ? { ...OPTION, series: [{ ...OPTION.series[0], itemStyle: { decal: 'none' } }, OPTION.series[1]] }
+          : variant === 'unknown-series'
+            ? { ...OPTION, series: [{ name: 'Visits', type: 'sankey', data: [], links: [] }, OPTION.series[1]] }
+            : { ...OPTION, yAxis: { type: 'value', axisLabel: { formatter: { $fmt: 'no_such_formatter' } } } }
   return variant === 'broken-no-fallback'
     ? { renderer: 'echarts', option }
     : { renderer: 'echarts', option, fallback: FALLBACK }

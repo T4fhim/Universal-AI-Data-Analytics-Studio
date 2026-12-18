@@ -113,6 +113,22 @@ test.describe('ECharts foundation', () => {
     await expect(box.locator('summary')).toBeVisible()
   })
 
+  for (const variant of ['crashes', 'unknown-series']) {
+    test(`falls back to Plotly when ECharts accepts the option but cannot draw it (${variant})`, async ({ page }) => {
+      const errors: string[] = []
+      const warnings: string[] = []
+      page.on('pageerror', (error) => errors.push(error.message))
+      page.on('console', (message) => message.type() === 'warning' && warnings.push(message.text()))
+      const box = await open(page, variant)
+      await expect(box.locator('.chart-note')).toHaveText(/fallback/i)
+      await expect(box.locator('.main-svg').first()).toBeVisible()
+      await expect(box.locator('canvas')).toHaveCount(0)
+      await expect(box.getByRole('status')).toHaveText(/fallback/i)
+      expect(errors).toEqual([])
+      expect(warnings).toContain('chart renderer failed: TypeError')
+    })
+  }
+
   test('says so plainly when there is nothing to fall back to, with the data still reachable', async ({ page }) => {
     const box = await open(page, 'broken-no-fallback')
     await expect(box.locator('.chart-note')).toHaveText('The chart could not be drawn.')

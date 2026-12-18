@@ -80,7 +80,7 @@ function ComponentBox({ name }: { name: string }) {
 export const REFERENCE_TITLE = 'Reference: stacked column (not a registered chart)'
 export const FOUNDATION_TITLE = 'ECharts foundation (fixture, not a registered chart)'
 
-const FOUNDATION_VARIANTS: readonly FoundationVariant[] = ['ok', 'single', 'broken', 'broken-no-fallback']
+const FOUNDATION_VARIANTS: readonly FoundationVariant[] = ['ok', 'single', 'broken', 'broken-no-fallback', 'crashes', 'unknown-series']
 
 // The ECharts foundation (CI.8a): a fixed chart through the renderer registry, so the lazy chunk, the theme,
 // the text alternative and both halves of the fallback ladder can be tested before any chart is ported.
