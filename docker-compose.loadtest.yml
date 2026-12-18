@@ -1,0 +1,7 @@
+services:
+  api:
+    environment:
+      DJANGO_SETTINGS_MODULE: uadas_api.settings.loadtest
+  worker:
+    environment:
+      DJANGO_SETTINGS_MODULE: uadas_api.settings.loadtest

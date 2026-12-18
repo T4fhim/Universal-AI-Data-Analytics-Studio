@@ -88,6 +88,26 @@ parse refused if it fails) plus `SANDBOX_ISOLATION_ACKNOWLEDGED=container`; the 
 sketched in `docker-compose.dev.yml` is still not built. Report downloads use presigned URLs that point at
 `STORAGE_ENDPOINT_URL`: with the bundled in-network MinIO a browser cannot reach them.
 
+**Load test** (chart intelligence CI.9b; local only): add `docker-compose.loadtest.yml`, which runs the api and
+worker on `uadas_api.settings.loadtest` (dev with the `render` and `preview` throttles lifted, so one shared
+account is not rate-limited), then run [locust](../../scripts/loadtest/locustfile.py) from its own virtualenv:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.local.yml -f docker-compose.loadtest.yml up --build -d
+python -m venv .venv-load && .venv-load/bin/pip install -r scripts/loadtest/requirements.txt   # Windows: .venv-load\Scripts\
+.venv-load/bin/locust -f scripts/loadtest/locustfile.py --headless -u 5 -r 1 -t 2m -H http://localhost:8000
+```
+
+Setup signs up one account, uploads a 2,000-row and a 1,000,000-row CSV, waits for their ingest and
+`recommend_charts` jobs and for the 1M bar chart's reduction, and logs those times. The users then read the
+stored suggestions, narrow them (`/select`), and render a small bar and the reduced 1M bar. The run exits
+non-zero on any failed request or when a p95 is over budget: `/select` 200 ms, the reduced 1M render 1 s.
+The image's gunicorn is one process with 8 threads; give it more with `GUNICORN_CMD_ARGS="--workers 4"` on
+the api service. Measured on one 8-core laptop (2026-12-18): one process passes at 5 users (p95 86 / 180
+ms) and misses at 20 (`/select` p95 430 ms, requests queue); four workers pass at 20 (p95 65 / 130 ms, 0
+failures in 3,287 requests). Setup: 1M ingest 27 s, its suggestions 1.2 s, its reduction 0.9 s. The first request a fresh api process
+serves on each route takes about 2 s (warm-up), so a run shorter than a minute or two fails on that alone.
+
 ## Environment variables
 
 Configuration is 12-factor: environment variables only. Do not commit `.env` files.
