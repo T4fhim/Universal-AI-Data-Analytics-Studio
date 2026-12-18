@@ -34,6 +34,9 @@ whose `build(dataframe, **kwargs)` returns a `go.Figure` directly embedded in th
 
 ## Getting a recommendation
 
+In the web workbench every dataset gets its suggestions automatically: see
+[Suggested Charts](auto-suggest.md).
+
 The Visualize stage page can rank candidate chart types for the columns you've picked, with a
 stated reason for each suggestion (`uadas_core.visualization.chart_recommender.recommend_charts`) --
 a rule-based recommender, not a trained model, so every suggestion is inspectable rather than a

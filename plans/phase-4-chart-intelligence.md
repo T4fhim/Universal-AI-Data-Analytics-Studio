@@ -1,6 +1,6 @@
 # Phase 4 — Chart intelligence: automatic, per-dataset visualization selection
 
-**Status: DRAFT, all four §6 decisions answered (2026-10-28); CI.0 done (`plans/phase-4-ci0-findings.md`, §6 has the measurements); CI.1 (fingerprint), CI.2 (`ChartFit`), CI.3 (recommender v2), CI.4a (the render plan and the reduction it may use), CI.4b (the pyarrow executor, the `reduce_chart` job and its cache), CI.4c (the render serves the plan and the reduction) CI.8a (the ECharts foundation), CI.8b (line, area, dual axis and candlestick on ECharts) and CI.5a (gate 3, the column selection, the stored fingerprint read back) CI.5b (the stored set, its job, the ingest and stage triggers) and CI.5c (the routes) and CI.6 (the Suggested shelf) and CI.8c (bar and pie on ECharts) and CI.8d (scatter, bubble, heatmap, histogram and box plot on ECharts) and CI.8e (treemap, radar, waterfall and funnel on ECharts; the KPI card on the `component` renderer) are built (§3.1, §3.3, §3.4, §3.6, §3.7, §3.8 and §5, "As built"); every registered chart now has a core renderer ahead of Plotly; CI.7 (AI) and CI.10 (D3) follow launch. Revised the same day: renderer order is ECharts (core), Plotly (second),
+**Status: DRAFT, all four §6 decisions answered (2026-10-28); CI.0 done (`plans/phase-4-ci0-findings.md`, §6 has the measurements); CI.1 (fingerprint), CI.2 (`ChartFit`), CI.3 (recommender v2), CI.4a (the render plan and the reduction it may use), CI.4b (the pyarrow executor, the `reduce_chart` job and its cache), CI.4c (the render serves the plan and the reduction) CI.8a (the ECharts foundation), CI.8b (line, area, dual axis and candlestick on ECharts) and CI.5a (gate 3, the column selection, the stored fingerprint read back) CI.5b (the stored set, its job, the ingest and stage triggers) and CI.5c (the routes) and CI.6 (the Suggested shelf) and CI.8c (bar and pie on ECharts) and CI.8d (scatter, bubble, heatmap, histogram and box plot on ECharts) and CI.8e (treemap, radar, waterfall and funnel on ECharts; the KPI card on the `component` renderer) are built (§3.1, §3.3, §3.4, §3.6, §3.7, §3.8 and §5, "As built"); every registered chart now has a core renderer ahead of Plotly; CI.9 (the on/off switch, the locust load test, renderer fault injection, the manual page; §5 "As built (CI.9)") is built, which completes the launch scope; CI.7 (AI) and CI.10 (D3) follow launch. Revised the same day: renderer order is ECharts (core), Plotly (second),
 D3 (third), as the user decided.** It extends Phase 4 step 7 (the Tier-1
 chart catalogue, complete) and is referenced from `plans/web-transition-glass-box-studio.md` as Phase 4.9.
 It is step 8 of `plans/phase-4-design-reference.md` §7; the design-language skill moved to step 9.
@@ -621,6 +621,26 @@ WCAG 2.0-2.2 A/AA rule, and none in the rest of the window except `target-size`,
 file button: both carry decision 8's invisible 24 px `::after` hit area, which axe does not measure; 2.5.8 for the chrome stays
 the open item of `plans/phase-4-design-reference.md`. `pnpm check:bundle`: index.html now imports `ChartView`, ECharts stays
 lazy (initial load 136 KB gzip, the ECharts chunk 254 KB of 300).
+
+**As built (CI.9, 2026-12-18): hardening and docs.** *9a, the switch:* `UADAS_CHART_SUGGESTIONS` (default on) sets
+`ApiConfig.chart_suggestions`; off, `request_recommendations` queues nothing (ingest and derived stages), a job queued before the
+switch fails with `conflict` and writes no set, GET/POST answer `state: disabled`, `/select` and `/accept` answer 409, and the shelf
+says "Chart suggestions are turned off."; saved charts still render. *9b, load:* `scripts/loadtest/locustfile.py` (locust 2.48.0,
+pinned in its own requirements file, not in requirements-dev) against the compose stack with `docker-compose.loadtest.yml`
+(`settings.loadtest`: dev with the `render`/`preview` throttles lifted, so one shared account is not rate-limited); setup uploads a
+2k and a 1M-row CSV and waits for ingest, the set and the 1M bar's reduction; it fails on any failed request or a p95 over the §4
+budgets (`/select` 200 ms, reduced 1M render 1 s). Measured on one 8-core laptop: the image's single gunicorn process (8 threads)
+passes at 5 users (p95 86 / 180 ms) and queues at 20 (`/select` p95 430 ms); `GUNICORN_CMD_ARGS="--workers 4"` passes at 20 (65 /
+130 ms, 0 failures in 3,287 requests); setup took 27 s to ingest 1M rows, 1.2 s for its set (the fingerprint within its 2 s
+budget, job pickup included) and 0.9 s for its reduction. The first request per route on a fresh process takes about 2 s. Sizing
+the production worker count is a deployment decision (Phase 6), not code. *9c, chaos:* two gallery fixture faults that pass the
+client checks but make ECharts throw while drawing (`decal: "none"`; a `sankey` series the bundle does not register, which ECharts
+only logs and then fails on with a `TypeError`), and the ECharts chunk aborted under the real workbench; each falls back to the
+Plotly figure with the fallback note and no page error, the cause pinned by the renderer's warning. Server-side builder faults were
+already covered (`test_web_resources.py`). **The LLM half of "chaos on LLM and renderer" and the §4 row "LLM down" wait for CI.7**:
+nothing in the built path calls a model. *9d, docs:* `docs/manual/visualize/auto-suggest.md` (anchor `visualize/auto-suggest`, linked
+from the index and Create a Chart), `docs/ROADMAP.md` and this plan. §4 rows: CI.9 proves the renderer row (9c) and the
+request budgets (9b); the other rows were proved at their own steps (see their "As built" paragraphs) and were not re-audited here.
 
 Ordering: CI.0 → (CI.1 ∥ CI.2 ∥ CI.8a) → (CI.3 ∥ CI.4) → CI.5 → CI.6; CI.8's port waves follow CI.8a and run alongside CI.3–CI.6, each gated by golden parity; CI.7 starts after CI.3; CI.9 last; CI.10 post-launch.
 

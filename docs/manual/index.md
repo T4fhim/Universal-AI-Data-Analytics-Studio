@@ -63,3 +63,4 @@ see the Understand page's own manual entry for how that suggestion is computed.
 - [Undo](edit/undo.md), [Redo](edit/redo.md)
 - [Generate Report](report/generate.md)
 - [Create a Dashboard](visualize/dashboard.md)
+- [Suggested Charts](visualize/auto-suggest.md)

@@ -5,18 +5,19 @@ docstrings (which consistently cite the milestone that introduced them), [CLAUDE
 and [SPECIFICATION.md](../SPECIFICATION.md). It does not invent requirements, timelines, or
 features beyond what these sources already state.
 
-## Current state (Phase 2 complete)
+## Current state (Phases 0-3 merged, Phase 4 in progress)
 
 The desktop-shell milestones listed below (`MainWindow`, `ChartView`, dialogs, the workbench,
 `src/workers/`, accessibility enforcement in `src/ui/a11y/`, and so on) describe a PySide6 shell
-that **was deleted in Phase 2.5** (the last commit that still contains it is `8d3ec4d`). What
-remains is the Qt-free core, `uadas_core/`, plus its tests; there is currently no UI and no
-runnable application. Facts worth keeping from the shell were mined into
-[`assets/ui-contract/`](../assets/ui-contract/). The milestone entries below are kept as history
-and still name `src/...` paths for the code as it was when each milestone landed; the Qt-free
-parts of those modules now live under `uadas_core/`.
+that **was deleted in Phase 2.5** (the last commit that still contains it is `8d3ec4d`). Facts
+worth keeping from the shell were mined into [`assets/ui-contract/`](../assets/ui-contract/). The
+milestone entries below are kept as history and still name `src/...` paths for the code as it was
+when each milestone landed; the Qt-free parts of those modules now live under `uadas_core/`.
 
-The next work is Phase 3 onward (backend, then the Phase 4 web UI) per
+What exists now: the Qt-free core (`uadas_core/`), the Django + Ninja backend (`apps/api/`, Phase 3,
+merged) and the Vite + React web workbench (`apps/web/`, Phase 4, on the
+`phase-4/instrument-design-system` branch, not yet merged), including automatic chart intelligence
+(below). The remaining work is the rest of Phase 4, then Phases 5 and 6, per
 [plans/web-transition-glass-box-studio.md](../plans/web-transition-glass-box-studio.md).
 
 ## Development model
@@ -133,14 +134,12 @@ scaffold packages `src/models/`, `src/resources/`, and `src/utils/` of the old t
 
 Still genuinely absent (carried into web-transition scope, not desktop):
 
-- **Any UI and any runnable application entry point** — the Qt shell is deleted and the web UI
-  is Phase 4.
-
-- **Automatic chart intelligence (partly built).** The per-dataset fingerprint (CI.1), each chart's `ChartFit`
-  (CI.2) and the scored, explained recommender over all 14 chart types (CI.3,
-  `chart_recommender.recommend_charts` / `recommend_from_fingerprint`) exist in the core. Still absent: an API
-  route and the automatic trigger (CI.5), the render plan (CI.4) and the "Suggested" shelf (CI.6); today the
-  recommender is called only by `GuidanceService`:
+- **The AI layer and the D3 renderer of chart intelligence.** The deterministic part is built
+  (CI.0-CI.6, CI.8, CI.9): the fingerprint, each chart's `ChartFit`, the recommender, the render plan and
+  exact reductions, the stored suggestion set and its automatic job, the API routes, the "Suggested"
+  shelf ([manual](manual/visualize/auto-suggest.md)), ECharts as the core renderer of every chart with
+  Plotly as the fallback, an on/off switch (`UADAS_CHART_SUGGESTIONS`) and a locust load test. Absent
+  until after launch: the bounded LLM jobs (CI.7) and the D3 renderer slot (CI.10):
   [plans/phase-4-chart-intelligence.md](../plans/phase-4-chart-intelligence.md).
 - **Association rules.** Explicitly deferred in milestone 11 (no `mlxtend` dependency).
 - **Report-format plugin extensibility and a `forecast_models`/`ai_providers` plugin category.**
@@ -169,5 +168,6 @@ document should be read as a committed timeline for building it.
 ## Visual verification
 
 The Qt screenshot tooling (`scripts/screenshot_app_state.py`, and running the app via
-`main.py`) was removed in Phase 2.5 along with the shell; there is no visual verification until
-the Phase 4 web UI exists, and the verification floor is the test suite, `lint-imports` and CI.
+`main.py`) was removed in Phase 2.5 along with the shell. The web workbench is verified visually by
+Playwright golden screenshots and axe scans, run in a pinned container (`cd apps/web && pnpm
+test:golden`), alongside the test suites, `lint-imports` and CI.

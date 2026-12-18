@@ -9,10 +9,10 @@ document expands on it for readers working outside a Claude Code session.
 The repository is a **Qt-free Python core (`uadas_core/`) plus its tests**. It began as a PySide6
 desktop application and is mid-transition to a web application
 ([plans/web-transition-glass-box-studio.md](../plans/web-transition-glass-box-studio.md)); the Qt
-desktop shell was deleted in Phase 2.5 (last commit containing it: `8d3ec4d`). There is currently
-no UI and no runnable application — application startup and UI composition return in Phase 4,
-when the web UI is built. The verification floor until then is the test suite, `lint-imports`
-and CI.
+desktop shell was deleted in Phase 2.5 (last commit containing it: `8d3ec4d`). The application is
+now the Django + Ninja backend (`apps/api/`, Phase 3; its stack runs under Docker Compose, see
+`apps/api/README.md`) and the Vite + React workbench (`apps/web/`, Phase 4) that calls it. The
+verification floor is the test suites, the Playwright goldens, `lint-imports` and CI.
 
 ## Module layout and dependency direction
 
