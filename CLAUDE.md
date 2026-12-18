@@ -13,9 +13,10 @@ Universal AI Data Analytics & Visualization Studio — a Qt-free Python core (`u
 cleaning, analyzing, visualizing, forecasting, and reporting on data, with an AI assistant layer. It is
 mid-transition from a PySide6 desktop app to a web application
 ([plans/web-transition-glass-box-studio.md](plans/web-transition-glass-box-studio.md)). **The Qt desktop
-shell was deleted in Phase 2.5** (the last commit that still contains it is `8d3ec4d`), so there is
-currently **no UI and no runnable application** until the Phase 4 web UI exists; the verification floor
-is the test suite, `lint-imports` and CI. The full intended scope (every planned file format, chart type,
+shell was deleted in Phase 2.5** (the last commit that still contains it is `8d3ec4d`); the application is
+now the Django + Ninja API (`apps/api/`, Phase 3) and the Vite + React workbench (`apps/web/`, Phase 4, in
+progress), run together under Docker Compose. The verification floor is the root and API test suites, the
+Playwright goldens, `lint-imports` and CI. The full intended scope (every planned file format, chart type,
 statistical method, forecasting model, and plugin category) is recorded in
 [SPECIFICATION.md](SPECIFICATION.md) — the actual codebase implements this incrementally; do not assume
 something described there already exists without checking `uadas_core/`.
@@ -50,7 +51,10 @@ docker compose -f docker-compose.yml -f docker-compose.local.yml up --build
 
 ```
 
-There is nothing to run: the application entry point (`main.py`) was removed with the Qt shell.
+The desktop entry point (`main.py`) was removed with the Qt shell; the application runs as the compose stack
+above. API tests: `cd apps/api && python -m pytest tests -q` (run it and the root suite one after the other,
+never in parallel). Web: `cd apps/web && pnpm build`, `pnpm lint`, `pnpm check:bundle`, and `pnpm test:golden`
+(the Playwright suite in its pinned container).
 
 ### Tests
 
@@ -121,7 +125,8 @@ in CI).
 
 ### Visual verification
 
-There is none until Phase 4: the Qt screenshot tooling was deleted with the shell. UI facts that used to
+The web workbench is verified by Playwright golden screenshots and axe scans in a pinned container
+(`pnpm test:golden`); the Qt screenshot tooling was deleted with the shell. UI facts that used to
 be verified visually (default layout, menus, copy, thresholds, accessibility rules) are recorded as data
 in [assets/ui-contract/](assets/ui-contract/) and guarded by `tests/assets/`.
 
